@@ -1,2 +1,2 @@
 # AnchorAI
-Marinicoleobert Thesis Project - BS in Computer Science
+Marnicoleobert Thesis Project - BS in Computer Science
