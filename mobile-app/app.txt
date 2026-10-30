@@ -1,0 +1,642 @@
+import base64
+import io
+import json
+import os
+
+import numpy as np
+import onnxruntime as ort
+import pandas as pd
+from fastapi import FastAPI, HTTPException
+from groq import Groq
+from huggingface_hub import hf_hub_download
+from PIL import Image
+from pydantic import BaseModel
+
+app = FastAPI()
+
+# --- 1. Configurations ---
+HF_TOKEN = os.environ.get("HF_TOKEN")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY") 
+
+REPO_ID_STRUCT = "mrkbcn04/AnchorAI_Structural"
+REPO_ID_FIRELEC = "mrkbcn04/AnchorAI_Fire_Electrical"
+
+MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+# --- 2. Load Local JSON & CSV ---
+struct_hazards = []
+try:
+    with open("struct_class_mapping.json", "r") as f:
+        data = json.load(f)
+        struct_hazards = data.get("hazards", [])
+    print(f"✅ Structural hazards loaded: {struct_hazards}")
+except Exception as e:
+    print(f"⚠️ Error Struct JSON: {e}")
+
+firelec_hazards = []
+try:
+    with open("firelec_class_mapping.json", "r") as f:
+        data = json.load(f)
+        firelec_hazards = data.get("hazards", [])
+    print(f"✅ FireElec hazards loaded: {firelec_hazards}")
+except Exception as e:
+    print(f"⚠️ Error Firelec JSON: {e}")
+
+# ✅ Load and fully normalize the CSV
+hazard_df = None
+try:
+    csv_path = "Hazard Classification for LLM Structural.csv"
+    if os.path.exists(csv_path):
+        hazard_df = pd.read_csv(csv_path, encoding='latin-1')
+        hazard_df.columns = hazard_df.columns.str.strip()
+        print(f"✅ CSV loaded. Columns: {hazard_df.columns.tolist()}")
+        print(f"✅ CSV rows: {len(hazard_df)}")
+
+        hazard_df['Hazard Classification'] = (
+            hazard_df['Hazard Classification']
+            .replace(r'^\s*$', pd.NA, regex=True)
+            .ffill()
+        )
+
+        def normalize_key(series):
+            return (
+                series.astype(str)
+                .str.replace("_",    " ", regex=False)
+                .str.replace("-",    " ", regex=False)
+                .str.replace("\x96", " ", regex=False)
+                .str.replace(r'\s+', " ", regex=True)
+                .str.strip()
+                .str.lower()
+            )
+
+        hazard_df['_match_key'] = normalize_key(hazard_df['Hazard Classification'])
+        print(f"✅ Unique CSV keys: {sorted(hazard_df['_match_key'].dropna().unique().tolist())}")
+    else:
+        print(f"⚠️ CSV file not found at: {csv_path}")
+except Exception as e:
+    print(f"⚠️ Error loading Hazard CSV: {e}")
+
+
+LABEL_TO_CSV_MAP = {
+    "excellent no visible surface issues": "excellent condition",
+    "not classified pii face":             "not classified ppi face",
+}
+
+
+# ✅ Load and fully normalize the Electrical CSV
+elec_hazard_df = None
+try:
+    elec_csv_path = "Hazard Classification for LLM Electrical.csv"
+    if os.path.exists(elec_csv_path):
+        elec_hazard_df = pd.read_csv(elec_csv_path, encoding='utf-8-sig')
+        elec_hazard_df.columns = elec_hazard_df.columns.str.strip()
+        print(f"✅ Electrical CSV loaded. Columns: {elec_hazard_df.columns.tolist()}")
+        print(f"✅ Electrical CSV rows: {len(elec_hazard_df)}")
+
+        elec_hazard_df['Hazard Classification'] = (
+            elec_hazard_df['Hazard Classification']
+            .replace(r'^\s*$', pd.NA, regex=True)
+            .ffill()
+        )
+
+        elec_hazard_df['_match_key'] = (
+            elec_hazard_df['Hazard Classification']
+            .astype(str)
+            .str.replace("_",    " ", regex=False)
+            .str.replace("-",    " ", regex=False)
+            .str.replace("", " ", regex=False)
+            .str.replace(r'\s+', " ", regex=True)
+            .str.strip()
+            .str.lower()
+        )
+        print(f"✅ Unique Electrical CSV keys: {sorted(elec_hazard_df['_match_key'].dropna().unique().tolist())}")
+    else:
+        print(f"⚠️ Electrical CSV not found at: {elec_csv_path}")
+except Exception as e:
+    print(f"⚠️ Error loading Electrical CSV: {e}")
+
+
+def normalize_label(text: str) -> str:
+    """Apply the same normalization used to build _match_key."""
+    return (
+        text.replace("_", " ")
+            .replace("-", " ")
+            .replace("\x96", " ")
+            .strip()
+            .lower()
+    )
+
+
+# ✅ NEW: Helper to detect "Not Classified" labels and skip LLM calls
+def is_not_classified(label_text: str) -> bool:
+    """
+    Returns True if the predicted label is any variant of 'Not Classified',
+    signaling that the LLM should be skipped to preserve tokens.
+    """
+    normalized = normalize_label(str(label_text))
+    return normalized.startswith("not classified")
+
+
+# --- 3. Load ONNX Models ---
+def load_hf_onnx_model(repo_id, filename):
+    try:
+        path = hf_hub_download(repo_id=repo_id, filename=filename, token=HF_TOKEN)
+        session = ort.InferenceSession(path)
+        output_name = session.get_outputs()[1].name if len(session.get_outputs()) > 1 else session.get_outputs()[0].name
+        input_name = session.get_inputs()[0].name
+        print(f"✅ Model loaded: {repo_id}/{filename}")
+        return session, input_name, output_name
+    except Exception as e:
+        print(f"⚠️ Model load failed ({repo_id}): {e}")
+        return None, None, None
+
+struct_session, struct_in, struct_out = load_hf_onnx_model(REPO_ID_STRUCT, "struct_combined_model.onnx")
+firelec_session, firelec_in, firelec_out = load_hf_onnx_model(REPO_ID_FIRELEC, "firelec_combined_model.onnx")
+
+# ✅ Initialize Groq Client
+groq_client = None
+if GROQ_API_KEY:
+    try:
+        groq_client = Groq(api_key=GROQ_API_KEY)
+        print("✅ Groq API initialized successfully")
+    except Exception as e:
+        print(f"⚠️ Groq Init Error: {e}")
+
+# --- 4. Helper Functions ---
+def softmax(x):
+    e_x = np.exp(x - np.max(x))
+    return e_x / e_x.sum()
+
+def process_image(base64_string):
+    try:
+        img_data = base64.b64decode(base64_string)
+        image = Image.open(io.BytesIO(img_data)).convert('RGB')
+        image = image.resize((224, 224))
+        img_array = np.array(image).astype(np.float32) / 255.0
+        img_array = (img_array - MEAN) / STD
+        img_array = np.transpose(img_array, (2, 0, 1))
+        img_array = np.expand_dims(img_array, axis=0)
+        return img_array
+    except Exception as e:
+        raise ValueError(f"Image processing failed: {str(e)}")
+
+def lookup_csv_data(label_text: str, structure_type: str = "None", df: pd.DataFrame = None):
+    """Look up hazard data from a CSV DataFrame.
+    Defaults to the structural hazard_df; pass elec_hazard_df for electrical lookups."""
+    active_df = df if df is not None else hazard_df
+    if active_df is None:
+        print("⚠️ CSV not loaded, skipping lookup.")
+        return None
+
+    raw_normalized = normalize_label(label_text)
+    import re
+    raw_normalized = re.sub(r'\s+', ' ', raw_normalized)
+
+    clean_label = LABEL_TO_CSV_MAP.get(raw_normalized, raw_normalized)
+    if clean_label != raw_normalized:
+        print(f"🗺️  Label mapped: '{raw_normalized}' → '{clean_label}'")
+    else:
+        print(f"🔍 CSV lookup: '{label_text}' → normalized: '{clean_label}'")
+
+    match = pd.DataFrame()
+    if structure_type and structure_type.lower() not in ("none", "unknown", ""):
+        specific_key = f"{clean_label} ({structure_type.lower()})"
+        match = active_df[active_df['_match_key'] == specific_key]
+        if not match.empty:
+            print(f"✅ Structure-specific match: '{specific_key}' ({len(match)} rows)")
+
+    if match.empty:
+        match = active_df[active_df['_match_key'] == clean_label]
+        if not match.empty:
+            print(f"✅ Generic match: '{clean_label}' ({len(match)} rows)")
+
+    if match.empty:
+        partial = active_df[active_df['_match_key'].str.contains(clean_label, na=False, regex=False)]
+        if not partial.empty:
+            match = partial
+            print(f"⚠️ Partial match used: '{partial.iloc[0]['_match_key']}' ({len(match)} rows)")
+        else:
+            print(f"❌ No CSV match for '{clean_label}'. Available keys sample: {active_df['_match_key'].dropna().unique().tolist()[:10]}")
+            return None
+
+    def get_values(col_name: str):
+        return (
+            match[col_name]
+            .dropna()
+            .astype(str)
+            .str.strip()
+            .replace("", pd.NA)
+            .dropna()
+            .tolist()
+        )
+
+    def join_paragraph(col_name: str):
+        """For Definition: join sentences as a plain paragraph (no bullet dashes)."""
+        values = get_values(col_name)
+        return " ".join(values) if values else None
+
+    def join_bullets(col_name: str):
+        """For Causes/Effects/Actions: join as newline-separated bullet lines."""
+        values = get_values(col_name)
+        return "\n".join(f"- {v}" for v in values) if values else None
+
+    result = {
+        "definition": join_paragraph("Definition"),
+        "causes":     join_bullets("Possible Causes"),
+        "effects":    join_bullets("Possible Effects"),
+        "action":     join_bullets("Recommended Actions"),
+    }
+
+    print(f"✅ CSV data collected — "
+          f"def:{result['definition'].count(chr(10))+1 if result['definition'] else 0} lines, "
+          f"causes:{result['causes'].count(chr(10))+1 if result['causes'] else 0} lines, "
+          f"effects:{result['effects'].count(chr(10))+1 if result['effects'] else 0} lines, "
+          f"actions:{result['action'].count(chr(10))+1 if result['action'] else 0} lines")
+    return result
+
+class InputData(BaseModel):
+    image_base64: str
+    structure_type: str = "Unknown"
+
+def extract_section(text, current_header, next_header=None):
+    try:
+        start_idx = text.find(current_header)
+        if start_idx == -1: return None
+        start_idx += len(current_header)
+        if next_header:
+            end_idx = text.find(next_header, start_idx)
+            if end_idx == -1: return text[start_idx:].strip()
+            return text[start_idx:end_idx].strip()
+        return text[start_idx:].strip()
+    except:
+        return None
+
+
+def normalize_bullet_section(text: str) -> str:
+    """
+    Fixes common LLaMA formatting issues in bullet sections so the mobile
+    app always receives clean newline-separated bullets.
+
+    Problems this handles:
+      - Bullets run together on one line:
+          "- Sentence one. Sentence two. - Sentence three."
+      - Missing space after dash:  "-Sentence one."
+      - Stray sub-headers re-inserted by the model inside a section
+      - Extra blank lines / leading whitespace
+
+    Output is always:
+      "- Sentence one. Sentence two.\n- Sentence three. Sentence four."
+    """
+    import re
+
+    if not text:
+        return text
+
+    # Step 1: Insert a newline before every bullet marker that isn't already
+    # at the start of a line  e.g. "...two. - Next..." → "...two.\n- Next..."
+    # Split inline bullet markers onto new lines: '...sentence. - Next' → '...sentence.\n- Next'
+    # Use word boundary: only match '- ' or '* ' preceded by whitespace or punctuation, not inside **bold**
+    text = re.sub(r'(?<=[.!?\u201d\u2019])\s{0,5}-\s+', '\n- ', text)  # after sentence-end punctuation
+    text = re.sub(r'(?<=\n)\s*-\s+', '- ', text)  # normalize existing newline-bullets
+
+    # Step 2: Normalize dash-without-space at line start  "-Sentence" → "- Sentence"
+    text = re.sub(r'^\s*-(?!\s)', '- ', text, flags=re.MULTILINE)
+
+    # Step 3: Remove blank lines and stray section sub-headers
+    lines = text.splitlines()
+    cleaned = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        # Drop stray sub-headers the model occasionally re-inserts
+        if re.match(
+            r'^(Definition|Possible Causes|Possible Effects|Recommended Actions)\s*:',
+            stripped, re.IGNORECASE
+        ):
+            continue
+        # Guarantee bullet prefix
+        if not stripped.startswith('- '):
+            stripped = '- ' + stripped.lstrip('*•- ')
+        cleaned.append(stripped)
+
+    return '\n'.join(cleaned)
+
+def build_llm_prompt(role: str, structure_type: str, label_text: str, condition_type: str,
+                     definition: str, causes: str, effects: str, action: str) -> str:
+    return f"""You are a {role}.
+
+STRICT OUTPUT FORMAT RULES (DO NOT BREAK THESE RULES):
+
+1. Definition:
+   - Exactly 3 sentences written as a single plain paragraph (NO bullet points).
+   - Combine the provided definition details to flow naturally.
+
+2. Possible Causes:
+   - Exactly 2 bullet points, each on its OWN LINE starting with "- ".
+   - Each bullet must contain exactly 1 sentence.
+   - Combine the provided causes logically to fit this constraint.
+
+3. Possible Effects:
+   - Exactly 2 bullet points, each on its OWN LINE starting with "- ".
+   - Each bullet must contain exactly 1 sentence.
+   - Combine the provided effects logically to fit this constraint.
+
+4. Recommended Actions:
+   - Exactly 2 bullet points, each on its OWN LINE starting with "- ".
+   - Each bullet must contain exactly 2 sentences. 
+   - Combine the provided actions to meet this specific sentence count.
+
+IMPORTANT RULES:
+- Do NOT add extra bullets or extra sentences.
+- Do NOT invent new information beyond what is given below.
+- You MUST use the structured data provided below as your ONLY source of truth.
+- REPHRASE and synthesize the sentences so the output reads as a cohesive report, similar to how a human expert would write it.
+- PARAPHRASE each response every time a new request is sent, so that it does not look identical for users capturing the same hazard.
+
+Structure Type: {structure_type}
+Issue: {label_text}
+Condition: {condition_type}
+
+Definition:
+{definition}
+
+Possible Causes:
+{causes}
+
+Possible Effects:
+{effects}
+
+Recommended Actions:
+{action}
+"""
+
+def clean_definition_text(text: str) -> str:
+    """
+    Strips any bullet/dash prefixes the LLM adds to definition lines
+    and joins everything into one clean plain paragraph.
+    e.g. "- Sentence one.\n- Sentence two." → "Sentence one. Sentence two."
+    """
+    import re
+    if not text:
+        return text
+    lines = text.splitlines()
+    cleaned = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        # Remove leading bullet markers: "- ", "* ", "• ", numbered "1. " etc.
+        stripped = re.sub(r'^[-*•·]\s*', '', stripped)
+        stripped = re.sub(r'^\d+[.)]\s+', '', stripped)
+        stripped = stripped.strip()
+        if stripped:
+            cleaned.append(stripped)
+    joined = ' '.join(cleaned)
+    # LLM often puts all sentences on ONE line: "S1. - S2. - S3."
+    # Strip any remaining inline " - " bullet separators (space-dash-space)
+    # Real hyphens in words like "load-bearing" never have spaces around them
+    joined = re.sub(r'\s+-\s+', ' ', joined)
+    joined = re.sub(r'\s{2,}', ' ', joined).strip()
+    return joined
+
+
+def call_groq(prompt: str):
+    """Call Groq LLM and return parsed sections or None on failure."""
+    if not groq_client:
+        return None
+    try:
+        out = groq_client.chat.completions.create(
+            messages=[{"role": "user", "content": prompt}],
+            model="llama-3.1-8b-instant",
+            temperature=0.1,
+            max_tokens=750
+        )
+        report = out.choices[0].message.content.strip()
+
+        print("\n========== LLM REPORT ==========")
+        print(report)
+        print("================================\n")
+
+        return {
+            "definition": clean_definition_text(extract_section(report, "Definition:", "Possible Causes:")),
+            "causes":     normalize_bullet_section(extract_section(report, "Possible Causes:", "Possible Effects:")),
+            "effects":    normalize_bullet_section(extract_section(report, "Possible Effects:", "Recommended Actions:")),
+            "action":     normalize_bullet_section(extract_section(report, "Recommended Actions:")),
+        }
+    except Exception as e:
+        print(f"⚠️ Groq Error: {e}")
+        return None
+
+# --- 5. API Endpoints ---
+@app.get("/")
+def home():
+    return {"status": "AnchorAI API is running with Groq Acceleration"}
+
+@app.post("/predict/structure")
+def predict_structure(data: InputData):
+    if not struct_session:
+        raise HTTPException(500, "Structural Model not loaded")
+    
+    try:
+        input_array = process_image(data.image_base64)
+        result = struct_session.run([struct_out], {struct_in: input_array})
+        probs = softmax(result[0][0])
+        prediction_index = int(np.argmax(probs))
+        confidence = float(probs[prediction_index])
+        label_text = struct_hazards[prediction_index] if 0 <= prediction_index < len(struct_hazards) else "Unknown Class"
+
+        print(f"\n📊 Structural Prediction: '{label_text}' (index={prediction_index}, confidence={confidence:.3f})")
+
+        # ✅ SKIP LLM entirely if prediction is "Not Classified"
+        if is_not_classified(label_text):
+            print(f"⏭️  Skipping LLM — label is Not Classified: '{label_text}'")
+            return {
+                "model": "Structural",
+                "class_id": prediction_index,
+                "hazard": label_text,
+                "confidence": confidence,
+                "definition": None,
+                "causes": None,
+                "effects": None,
+                "recommended_action": None
+            }
+
+        definition = "Definition not available."
+        causes = "Causes not available."
+        effects = "Effects not available."
+        action = "Action not available."
+
+        csv_data = lookup_csv_data(label_text, structure_type=data.structure_type)
+        if csv_data:
+            definition = csv_data["definition"] or definition
+            causes = csv_data["causes"] or causes
+            effects = csv_data["effects"] or effects
+            action = csv_data["action"] or action
+            print("✅ CSV data applied to response fields.")
+        else:
+            print("⚠️ No CSV data found — using fallback defaults for LLM prompt.")
+
+        prompt = build_llm_prompt(
+            role="structural engineering AI",
+            structure_type=data.structure_type,
+            label_text=label_text,
+            condition_type="Structural Hazard",
+            definition=definition,
+            causes=causes,
+            effects=effects,
+            action=action
+        )
+
+        llm_result = call_groq(prompt)
+        if llm_result:
+            definition = llm_result["definition"] or definition
+            causes = llm_result["causes"] or causes
+            effects = llm_result["effects"] or effects
+            action = llm_result["action"] or action
+
+        return {
+            "model": "Structural",
+            "class_id": prediction_index,
+            "hazard": label_text,
+            "confidence": confidence,
+            "definition": definition,
+            "causes": causes,
+            "effects": effects,
+            "recommended_action": action
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ==========================================
+# ELECTRICAL-SPECIFIC HELPERS
+# ==========================================
+
+def derive_electrical_status(hazard_name: str) -> tuple:
+    """Map an electrical hazard label to a human-readable status string."""
+    h = hazard_name.lower().replace("_", "")
+    if "goodcondition" in h or "safe" in h:
+        return "Safe", "green"
+    elif "dangerous" in h or "exposed" in h or "bad" in h:
+        return "Dangerous", "red"
+    elif "notclassified" in h:
+        return "Not Classified", "gray"
+    else:
+        return "Unknown", "gray"
+
+
+def clean_electrical_hazard(h: str) -> str:
+    """Strip condition prefix and format label for display."""
+    h = h.replace("-", "_")
+    parts = h.split("_")
+    if parts and parts[0].lower() in ["dangerous", "good", "not"]:
+        parts = parts[1:]
+    return " ".join(word.capitalize() for word in parts)
+
+
+# --- Electrical Endpoint (reuses the Fire/Elec combined model) ---
+@app.post("/predict/firelec")
+def predict_firelec(data: InputData):
+    if not firelec_session:
+        raise HTTPException(500, "Fire/Elec Model not loaded")
+
+    try:
+        input_array = process_image(data.image_base64)
+        result = firelec_session.run([firelec_out], {firelec_in: input_array})
+        probs = softmax(result[0][0])
+        prediction_index = int(np.argmax(probs))
+        confidence = float(probs[prediction_index])
+        
+        # Get the raw label from the model
+        label_text = firelec_hazards[prediction_index] if 0 <= prediction_index < len(firelec_hazards) else "Unknown Class"
+        
+        # ✅ NEW: Clean the label and get the status (imported from electrical endpoint)
+        clean_label = clean_electrical_hazard(label_text)
+        status, _ = derive_electrical_status(label_text)
+
+        print(f"\n📊 Fire/Elec Prediction: '{label_text}' (index={prediction_index}, confidence={confidence:.3f})")
+
+        # ✅ SKIP LLM entirely if prediction is "Not Classified"
+        if is_not_classified(label_text):
+            print(f"⏭️  Skipping LLM — label is Not Classified: '{label_text}'")
+            return {
+                "model": "Fire/Electrical",
+                "class_id": prediction_index,
+                "hazard": label_text,
+                "status": status,  # Added status here
+                "confidence": confidence,
+                "definition": None,
+                "causes": None,
+                "effects": None,
+                "recommended_action": None
+            }
+
+        # Fallback defaults (Fire/Elec specific)
+        definition = (
+            f"{clean_label} is a fire or electrical safety hazard that poses risk to occupants and the structure. "
+            f"It involves conditions that may lead to electrical faults, short circuits, or fire ignition. "
+            f"Immediate inspection and remediation are critical to prevent escalation."
+        )
+        causes = (
+            "Poor maintenance or aging of electrical components may lead to this hazard condition. "
+            "Improper installation or overloading of circuits can also be a contributing factor.\n"
+            "Environmental exposure such as moisture, heat, or physical damage may degrade wiring or components. "
+            "Failure to comply with electrical safety codes increases the risk significantly."
+        )
+        effects = (
+            "This hazard can result in electrical shock, equipment damage, or loss of power to critical systems. "
+            "If unaddressed, it may cause fires that endanger occupants and the structure.\n"
+            "Prolonged exposure to faulty electrical conditions can cause progressive damage to the building's infrastructure. "
+            "Health risks including burns or electrocution are possible for anyone in contact with the affected area."
+        )
+        action = (
+            "Shut off power to the affected circuit immediately and restrict access to the area. "
+            "Contact a licensed electrician to perform a thorough inspection and carry out necessary repairs.\n"
+            "Document the hazard with photographs and report it to the building's safety officer. "
+            "Do not restore power until a qualified professional has certified the area as safe."
+        )
+
+        # ✅ FIXED: Use 'clean_label' instead of 'label_text' and point to 'elec_hazard_df'
+        csv_data = lookup_csv_data(clean_label, structure_type=data.structure_type, df=elec_hazard_df)
+        
+        if csv_data:
+            definition = csv_data["definition"] or definition
+            causes = csv_data["causes"] or causes
+            effects = csv_data["effects"] or effects
+            action = csv_data["action"] or action
+            print("✅ CSV data applied to fire/elec response fields.")
+        else:
+            print("⚠️ No CSV match found — using fallback defaults for LLM prompt.")
+
+        prompt = build_llm_prompt(
+            role="expert electrical and fire safety AI",
+            structure_type=data.structure_type,
+            label_text=clean_label,
+            condition_type="Fire/Electrical Hazard",
+            definition=definition,
+            causes=causes,
+            effects=effects,
+            action=action
+        )
+
+        llm_result = call_groq(prompt)
+        if llm_result:
+            definition = llm_result["definition"] or definition
+            causes = llm_result["causes"] or causes
+            effects = llm_result["effects"] or effects
+            action = llm_result["action"] or action
+
+        return {
+            "model": "Fire/Electrical",
+            "class_id": prediction_index,
+            "hazard": label_text,
+            "status": status,  # ✅ NEW: Added status to the final output
+            "confidence": confidence,
+            "definition": definition,
+            "causes": causes,
+            "effects": effects,
+            "recommended_action": action
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

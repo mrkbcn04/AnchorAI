@@ -1,0 +1,96 @@
+{
+  "expo": {
+    "name": "AnchorAI",
+    "slug": "AnchorAI_Test2",
+    "version": "2.9.27",
+    "orientation": "portrait",
+    "icon": "assets/images/anchorai-high-resolution-logo.png",
+    "scheme": "anchorai",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "fetch"
+        ]
+      }
+    },
+    "android": {
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.WAKE_LOCK"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "assets/images/anchorai-high-resolution-logo.png",
+        "backgroundImage": "assets/images/anchorai-high-resolution-logo.png",
+        "monochromeImage": "assets/images/monochrome-anchorai-high-resolution-logo.png"
+      },
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false,
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyDJvqfstS6tRd-uC4ZcS2Yt8EvOjDGa6iU"
+        }
+      },
+      "package": "com.anonymous.AnchorAI_Test2"
+    },
+    "web": {
+      "output": "static",
+      "favicon": "images/anchorai-high-resolution-logo.png"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow AnchorAI to access your photos to upload images.",
+          "cameraPermission": "Allow AnchorAI to access your camera to take photos."
+        }
+      ],
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "assets/images/anchorai-splash-screen.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#DF475A",
+          "dark": {
+            "backgroundColor": "#DF475A"
+          }
+        }
+      ],
+      "expo-font",
+      [
+        "expo-asset",
+        {
+          "assets": [
+            "assets/images"
+          ]
+        }
+      ],
+      "expo-background-fetch"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "clerkPublishableKey": "pk_test_bWF0dXJlLXN3aW5lLTMwLmNsZXJrLmFjY291bnRzLmRldiQ",
+      "router": {},
+      "eas": {
+        "projectId": "4d3b4793-4368-410a-b425-780b45f40b0f"
+      }
+    },
+    "owner": "anchoraimrk"
+  }
+}

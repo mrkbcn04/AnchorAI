@@ -1,0 +1,124 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+
+const API_URL = "https://mrkbcn04-anchorai-backend.hf.space";
+const HF_API_TOKEN = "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";
+
+interface PolicySection {
+  _id?: string;
+  title: string;
+  content: string;
+}
+
+export default function PrivacyPolicyPage() {
+  const [sections, setSections] = useState<PolicySection[]>([]);
+  const [lastUpdated, setLastUpdated] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch(`${API_URL}/api/policies/privacy`, {
+      headers: { Authorization: `Bearer ${HF_API_TOKEN}` },
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && data.data) {
+          setSections(data.data.sections || []);
+          if (data.data.lastUpdated) {
+            setLastUpdated(
+              new Date(data.data.lastUpdated).toLocaleDateString("en-US", {
+                year: "numeric",
+                month: "long",
+                day: "numeric",
+              }),
+            );
+          }
+        }
+      })
+      .catch((err) => console.error("Failed to load privacy policy", err))
+      .finally(() => setLoading(false));
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 antialiased transition-colors duration-500 py-16 px-6 relative overflow-x-hidden selection:bg-rose-600 selection:text-white">
+      {/* ── RICH TEXT HTML RENDER CSS (Critical for lists/bolding) ── */}
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `
+        .rendered-rich-text ul { list-style-type: disc !important; padding-left: 1.5rem !important; margin-bottom: 0.5rem; }
+        .rendered-rich-text ol { list-style-type: decimal !important; padding-left: 1.5rem !important; margin-bottom: 0.5rem; }
+        .rendered-rich-text li { margin-bottom: 0.25rem; }
+        .rendered-rich-text b, .rendered-rich-text strong { font-weight: 700 !important; }
+        .rendered-rich-text i, .rendered-rich-text em { font-style: italic !important; }
+        .rendered-rich-text p { margin-bottom: 0.5rem; }
+      `,
+        }}
+      />
+
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(225,29,72,0.05),transparent_50%)] dark:bg-[radial-gradient(circle_at_50%_0%,rgba(225,29,72,0.1),transparent_50%)] pointer-events-none" />
+
+      <div className="max-w-4xl mx-auto relative z-10">
+        <div className="flex items-center justify-between mb-10">
+          <a
+            href="/"
+            className="inline-flex items-center gap-2 text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 font-bold transition-colors"
+          >
+            <i className="fa-solid fa-arrow-left"></i>
+            Back to Home
+          </a>
+        </div>
+
+        <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-[2rem] p-8 sm:p-12 shadow-xl dark:shadow-2xl">
+          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-slate-900 dark:text-white mb-4">
+            Privacy Policy
+          </h1>
+          <p className="text-slate-500 dark:text-neutral-400 font-medium mb-12 pb-8 border-b border-slate-100 dark:border-neutral-800">
+            Effective Date:{" "}
+            {loading ? "Loading..." : lastUpdated || "Not specified"}
+          </p>
+
+          <div className="space-y-12 text-slate-700 dark:text-neutral-300 leading-relaxed text-base sm:text-lg">
+            {loading ? (
+              <p className="text-center animate-pulse">
+                Loading policy data...
+              </p>
+            ) : sections.length > 0 ? (
+              sections.map((sec, index) => (
+                <section key={sec._id || index}>
+                  {sec.title && (
+                    <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-4">
+                      {sec.title}
+                    </h2>
+                  )}
+                  {/* Important: rendering rich text from the database directly */}
+                  <div
+                    className="whitespace-pre-wrap rendered-rich-text"
+                    dangerouslySetInnerHTML={{ __html: sec.content }}
+                  />
+                </section>
+              ))
+            ) : (
+              <p className="text-center italic">
+                No privacy policy content available at this time.
+              </p>
+            )}
+
+            <section className="bg-slate-50 dark:bg-neutral-800/50 p-6 rounded-2xl mt-8">
+              <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-3">
+                Contact Us
+              </h2>
+              <p className="mb-2">
+                If you have questions, concerns, or requests regarding this
+                Privacy Policy or the handling of your personal information, you
+                may contact us at:
+              </p>
+              <p className="font-bold text-rose-600 dark:text-rose-400">
+                Email: support@anchorai.site
+              </p>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

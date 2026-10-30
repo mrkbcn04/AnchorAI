@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "362515344872",
+    "project_id": "anchorai-c4f90",
+    "storage_bucket": "anchorai-c4f90.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:362515344872:android:eaf6073f2906bae39d885d",
+        "android_client_info": {
+          "package_name": "com.anonymous.AnchorAI_Test2"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAdB3EYQwMQBs7MBma1nAwsuYujHq5bNWg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

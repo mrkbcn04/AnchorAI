@@ -1,0 +1,374 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import LoadingPolicy from "../../components/LoadingPolicy";
+import DeletePolicyWarning from "../../components/DeletePolicyWarning";
+import LoadingDeletePolicy from "../../components/LoadingDeletePolicy";
+import AdminSessionGuard from "@/components/AdminSessionGuard";
+
+// ── Icons ─────────────────────────────────────────────────────────────────────
+const Icons = {
+  Search: () => (<svg viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 text-gray-400"><path fillRule="evenodd" d="M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 8a6 6 0 1 1 10.89 3.476l4.817 4.817a1 1 0 0 1-1.414 1.414l-4.816-4.816A6 6 0 0 1 2 8z" clipRule="evenodd" /></svg>),
+  PencilEdit: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>),
+  ReturnCurve: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5 text-gray-600 hover:text-black cursor-pointer"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v.5" /></svg>),
+  ChevronRight: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-gray-400"><polyline points="9 18 15 12 9 6"></polyline></svg>),
+  PolicyDoc: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-12 h-12 text-gray-400"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>),
+  Plus: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>),
+  Trash: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>),
+  Check: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="20 6 9 17 4 12"></polyline></svg>),
+  XIcon: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>),
+};
+
+// ── Mock Data ─────────────────────────────────────────────────────────────────
+type PolicyType = "Privacy Policy" | "Terms of Service";
+
+interface PolicyItem {
+  id: string;
+  type: PolicyType | string;
+  sections: { title: string; content: string }[];
+}
+
+const initialMockPolicies: PolicyItem[] = [
+  {
+    id: "privacy",
+    type: "Privacy Policy",
+    sections: [
+      { title: "Section I", content: "Bla blaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      { title: "Section II", content: "bla bla Bla blaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+    ],
+  },
+  {
+    id: "terms",
+    type: "Terms of Service",
+    sections: [
+      { title: "Section I", content: "Bla blaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      { title: "Section II", content: "bla bla bla blaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+    ],
+  },
+];
+
+// ── Helper: Number to Roman Numeral ───────────────────────────────────────────
+const toRoman = (num: number): string => {
+  const romanMatrix: [number, string][] = [
+    [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], 
+    [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']
+  ];
+  let roman = '';
+  let temp = num;
+  for (const [val, char] of romanMatrix) {
+    while (temp >= val) {
+      roman += char;
+      temp -= val;
+    }
+  }
+  return roman;
+};
+
+// ── Main Page Component ───────────────────────────────────────────────────────
+export default function PolicyPage() {
+  const [policies, setPolicies] = useState<PolicyItem[]>(initialMockPolicies);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  
+  const [isDeleteWarningOpen, setIsDeleteWarningOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [sectionToDelete, setSectionToDelete] = useState<{ policyId: string; index: number } | null>(null);
+
+  // Inline Editing State
+  const [editingSection, setEditingSection] = useState<{ policyId: string; index: number } | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editContent, setEditContent] = useState("");
+
+  // Auto-Hiding Scrollbar & Loading State
+  const [isScrolling, setIsScrolling] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Search Logic
+  const filteredPolicies = policies.filter((p) => {
+    const q = searchQuery.toLowerCase();
+    const matchesType = p.type.toLowerCase().includes(q);
+    const matchesSections = p.sections.some(
+      (s) => s.title.toLowerCase().includes(q) || s.content.toLowerCase().includes(q)
+    );
+    return matchesType || matchesSections;
+  });
+
+  const selectedItem = policies.find((p) => p.id === selectedId);
+
+  // Sections filtered by search query inside the selected policy
+  const displaySections = selectedItem?.sections.filter((s) => {
+    const q = searchQuery.toLowerCase();
+    return s.title.toLowerCase().includes(q) || s.content.toLowerCase().includes(q);
+  }) || [];
+
+  // Scroll detection effect
+  useEffect(() => {
+    let scrollTimeout: NodeJS.Timeout;
+
+    const handleScroll = () => {
+      setIsScrolling(true);
+      clearTimeout(scrollTimeout);
+      scrollTimeout = setTimeout(() => {
+        setIsScrolling(false);
+      }, 3000);
+    };
+
+    window.addEventListener("scroll", handleScroll, true);
+
+    scrollTimeout = setTimeout(() => {
+      setIsScrolling(false);
+    }, 3000);
+
+    return () => {
+      window.removeEventListener("scroll", handleScroll, true);
+      clearTimeout(scrollTimeout);
+    };
+  }, []);
+
+  // ── Actions ─────────────────────────────────────────────────────────────────
+  const handleItemClick = (id: string) => setSelectedId(id);
+  const handleBack = () => {
+    setSelectedId(null);
+    setEditingSection(null);
+  };
+
+  const handleAddSection = () => {
+    if (!selectedId) return;
+    setPolicies((prev) =>
+      prev.map((p) => {
+        if (p.id === selectedId) {
+          const nextIndex = p.sections.length + 1;
+          const generatedTitle = `Section ${toRoman(nextIndex)}`;
+
+          const newSections = [...p.sections, { title: generatedTitle, content: "Enter your content here..." }];
+          
+          setEditingSection({ policyId: p.id, index: newSections.length - 1 });
+          setEditTitle(generatedTitle);
+          setEditContent("Enter your content here...");
+          return { ...p, sections: newSections };
+        }
+        return p;
+      })
+    );
+  };
+
+const promptDeleteSection = (policyId: string, index: number) => {
+    setSectionToDelete({ policyId, index });
+    setIsDeleteWarningOpen(true);
+  };
+
+  const confirmDeleteSection = () => {
+    if (!sectionToDelete) return;
+    setIsDeleteWarningOpen(false);
+    setIsDeleting(true);
+
+    setTimeout(() => {
+      setPolicies((prev) =>
+        prev.map((p) => {
+          if (p.id === sectionToDelete.policyId) {
+            const newSections = [...p.sections];
+            newSections.splice(sectionToDelete.index, 1);
+            return { ...p, sections: newSections };
+          }
+          return p;
+        })
+      );
+      setIsDeleting(false);
+      setSectionToDelete(null);
+    }, 2000); // 2 second loading delay
+  };
+
+  const startEditing = (policyId: string, index: number, title: string, content: string) => {
+    setEditingSection({ policyId, index });
+    setEditTitle(title);
+    setEditContent(content);
+  };
+
+  const cancelEdit = () => {
+    setEditingSection(null);
+  };
+
+  const saveSection = () => {
+    if (!editingSection) return;
+    
+    // Trigger loading animation
+    setIsSaving(true);
+
+    setTimeout(() => {
+      setPolicies((prev) =>
+        prev.map((p) => {
+          if (p.id === editingSection.policyId) {
+            const newSections = [...p.sections];
+            newSections[editingSection.index] = { title: editTitle, content: editContent };
+            return { ...p, sections: newSections };
+          }
+          return p;
+        })
+      );
+      
+      setEditingSection(null);
+      setIsSaving(false);
+    }, 2000); // Matches the 2s animation in LoadingPolicy
+  };
+
+return (
+      <AdminSessionGuard>
+    <div className="flex-1 flex flex-col gap-6 h-full overflow-y-auto custom-scrollbar pb-8 pr-2 w-full max-w-full">
+
+      <DeletePolicyWarning isOpen={isDeleteWarningOpen} onClose={() => setIsDeleteWarningOpen(false)} onConfirm={confirmDeleteSection} />
+      {isDeleting && <LoadingDeletePolicy />}
+      
+      {/* ── Dynamic Scrollbar Styles ── */}
+      <style dangerouslySetInnerHTML={{ __html: `
+        ::-webkit-scrollbar, .custom-scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track, .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb, .custom-scrollbar::-webkit-scrollbar-thumb {
+          background-color: ${isScrolling ? '#d1d5db' : 'transparent'}; 
+          border-radius: 10px; transition: background-color 0.3s ease;
+        }
+        .dark ::-webkit-scrollbar-thumb, .dark .custom-scrollbar::-webkit-scrollbar-thumb {
+          background-color: ${isScrolling ? '#4b5563' : 'transparent'}; 
+        }
+        ::-webkit-scrollbar-button, .custom-scrollbar::-webkit-scrollbar-button { display: none; }
+      `}} />
+
+      {/* ── Top Search Bar ── */}
+      <div className="relative w-full flex-shrink-0">
+        <span className="absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400 dark:text-gray-500">
+          <Icons.Search />
+        </span>
+        <input 
+          type="text" placeholder="Search sections or related words..." 
+          value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+          className="w-full pl-11 pr-4 py-3.5 text-sm border border-gray-100 dark:border-gray-700 rounded-2xl focus:outline-none focus:border-[#c83b4c] dark:focus:border-red-500 focus:ring-1 focus:ring-[#c83b4c] bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 shadow-sm transition-all" 
+        />
+      </div>
+
+      {/* ── Main Content Split View ── */}
+      <div className="flex flex-col xl:flex-row gap-6 items-start w-full">
+        
+        {/* ── LEFT COLUMN: MASTER LIST ── */}
+        <div className={`w-full xl:w-[320px] 2xl:w-[380px] bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm flex-col flex-shrink-0 h-fit ${selectedId ? 'hidden xl:flex' : 'flex'}`}>
+          <div className="flex flex-col p-5 border-b border-gray-50 dark:border-gray-700/50 flex-shrink-0">
+            <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100">PPS Editor</h2>
+            <span className="text-[11px] text-gray-400 dark:text-gray-500 font-medium mt-0.5">Privacy Policy & Service Section</span>
+          </div>
+
+          <div className="p-5 flex flex-col gap-3">
+            {filteredPolicies.length === 0 && (
+               <p className="text-sm text-gray-400 dark:text-gray-500 text-center mt-4">No policies match your search.</p>
+            )}
+            {filteredPolicies.map((item) => {
+              const isSelected = selectedId === item.id;
+              return (
+                <button
+                  key={item.id} onClick={() => handleItemClick(item.id)}
+                  className={`flex items-center justify-between w-full p-4 rounded-xl border transition-all ${
+                    isSelected 
+                      ? "bg-red-50 dark:bg-red-900/20 border-[#c83b4c] dark:border-red-400" 
+                      : "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 hover:border-[#c83b4c] dark:hover:border-red-400 hover:shadow-sm"
+                  }`}
+                >
+                  <span className={`text-sm font-bold ${isSelected ? "text-[#c83b4c] dark:text-red-400" : "text-gray-800 dark:text-gray-100"}`}>
+                    {item.type}
+                  </span>
+                  <Icons.ChevronRight />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ── RIGHT COLUMN: DYNAMIC CONTENT ── */}
+        <div className={`flex-1 flex-col bg-transparent w-full min-w-0 h-fit ${!selectedId ? 'hidden xl:flex' : 'flex'}`}>
+          
+          {!selectedItem && (
+            <div className="flex flex-col items-center justify-center py-16 text-center px-6 text-gray-400 dark:text-gray-500 bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm h-full">
+              <Icons.PolicyDoc />
+              <p className="mt-4 text-sm font-medium">Select a policy to view, edit, or search its contents.</p>
+            </div>
+          )}
+
+          {selectedItem && (
+            <div className="flex flex-col h-fit animate-in fade-in slide-in-from-bottom-2 duration-300 w-full">
+               <div className="flex items-center justify-between mb-3 px-1 flex-shrink-0 w-full">
+                <button onClick={handleBack} className="hover:text-black dark:hover:text-gray-200 text-gray-600 dark:text-gray-400 transition-colors flex items-center gap-2">
+                  <Icons.ReturnCurve /> <span className="xl:hidden text-sm font-bold">Back</span>
+                </button>
+                <button onClick={handleAddSection} className="flex items-center gap-1.5 px-4 py-1.5 bg-[#c83b4c] text-white text-[11px] font-bold rounded-full shadow-sm hover:bg-red-700 transition-colors">
+                  <Icons.Plus /> Add Section
+                </button>
+              </div>
+
+               <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm flex flex-col p-4 sm:p-6 gap-6 h-fit w-full">
+                    <div className="bg-[#c83b4c] dark:bg-red-950/80 px-4 sm:px-6 py-5 rounded-xl shadow-sm text-white flex-shrink-0 w-full">
+                      <h1 className="text-xl sm:text-2xl font-bold truncate">{selectedItem.type}</h1>
+                    </div>
+
+                    <div className="flex flex-col gap-4 w-full">
+                      {displaySections.length === 0 && searchQuery && (
+                        <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-8">No sections match your search in this policy.</p>
+                      )}
+
+                      {displaySections.map((sec) => {
+                        const originalIndex = selectedItem.sections.indexOf(sec);
+                        const isEditing = editingSection?.policyId === selectedItem.id && editingSection?.index === originalIndex;
+                        return (
+                          <div key={originalIndex} className="border border-[#c83b4c] dark:border-red-900/50 rounded-xl overflow-hidden shadow-sm transition-all w-full">
+                              {isEditing ? (
+                                <>
+                                  <div className="bg-[#c83b4c]/90 dark:bg-red-900/80 px-4 py-2 text-white flex items-center justify-between gap-4 w-full">
+                                    <input 
+                                      type="text" value={editTitle} onChange={(e) => setEditTitle(e.target.value)}
+                                      className="bg-transparent border-b border-white/40 focus:border-white focus:outline-none text-sm font-bold w-full placeholder-white/60 min-w-0"
+                                      placeholder="Section Title" autoFocus
+                                    />
+                                    <div className="flex items-center gap-3 flex-shrink-0">
+                                      <button onClick={saveSection} className="hover:text-green-300 dark:hover:text-green-400 transition-colors" title="Save"><Icons.Check /></button>
+                                      <button onClick={cancelEdit} className="hover:text-red-300 dark:hover:text-red-400 transition-colors" title="Cancel"><Icons.XIcon /></button>
+                                    </div>
+                                  </div>
+                                  <div className="p-4 bg-white dark:bg-gray-900 w-full">
+                                    <textarea 
+                                      value={editContent} onChange={(e) => setEditContent(e.target.value)}
+                                      className="w-full text-xs text-gray-700 dark:text-gray-300 leading-relaxed min-h-[120px] border border-gray-200 dark:border-gray-700 bg-transparent rounded p-2 focus:outline-none focus:border-[#c83b4c] dark:focus:border-red-500 focus:ring-1 focus:ring-[#c83b4c] resize-y custom-scrollbar"
+                                      placeholder="Section Content"
+                                    />
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div className="bg-[#c83b4c]/90 dark:bg-red-900/50 px-4 py-2 text-white flex items-center justify-between group w-full">
+                                    <span className="text-sm font-bold truncate pr-4">{sec.title}</span>
+                                    <div className="flex items-center gap-3 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity flex-shrink-0">
+                                      <button onClick={() => startEditing(selectedItem.id, originalIndex, sec.title, sec.content)} className="hover:text-gray-200 transition-colors" title="Edit Section"><Icons.PencilEdit /></button>
+                                      <button 
+                                            onClick={() => promptDeleteSection(selectedItem.id, originalIndex)}  // 👈 CHANGED
+                                            className="hover:text-gray-200 transition-colors" 
+                                            title="Delete Section"
+                                          >
+                                            <Icons.Trash />
+                                          </button>
+                                    </div>
+                                  </div>
+                                  <div className="p-4 text-xs text-gray-700 dark:text-gray-300 leading-relaxed bg-white dark:bg-gray-900 min-h-[60px] whitespace-pre-wrap w-full break-words">
+                                    {sec.content}
+                                  </div>
+                                </>
+                              )}
+                          </div>
+                        );
+                      })}
+                    </div>
+               </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {isSaving && <LoadingPolicy />}
+    </div>
+    </AdminSessionGuard>
+  );
+}

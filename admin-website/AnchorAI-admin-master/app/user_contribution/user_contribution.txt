@@ -1,0 +1,534 @@
+"use client";
+
+import React, { useState, useMemo, useEffect } from "react";
+import LoadingAnalyzePhoto from "../../components/LoadingAnalyzePhoto";
+import LoadingAnalyzeAll from "../../components/LoadingAnalyzeAll";
+import DeleteUserContributeWarning from "../../components/DeleteUserContributeWarning";
+import LoadingDeleteUserContribute from "../../components/LoadingDeleteUserContribute";
+
+// ── Icons ─────────────────────────────────────────────────────────────────
+const ImageIcon = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-12 h-12 text-gray-400"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>);
+const MapPinIcon = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>);
+const ChevronRightIcon = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-gray-400"><polyline points="9 18 15 12 9 6"></polyline></svg>);
+const ChevronLeftIcon = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-gray-400"><polyline points="15 18 9 12 15 6"></polyline></svg>);
+const BackArrowIcon = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5 text-gray-600 cursor-pointer hover:text-black transition-colors"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>);
+const ScanIcon = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4 7V4h3M20 7V4h-3M4 17v3h3M20 17v3h-3M9 12h6M12 9v6"></path></svg>);
+const TrashIcon = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2 2v2"></path></svg>);
+const CheckIcon = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><polyline points="20 6 9 17 4 12"></polyline></svg>);
+const FilterMenuIcon = () => (<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h10M4 18h6" /></svg>);
+
+// ── Classification Data Dictionary ────────────────────────────────────────
+const CLASSIFICATION_DATA: Record<string, Record<string, string[]>> = {
+  "Excellent Condition": {
+    "Brick Surface": [],
+    "Concrete Surface": [],
+    "Wood Surface": []
+  },
+  "Good Condition": {
+    "Brick Surface": ["Discoloration", "Hairline Cracks"],
+    "Concrete Surface": ["Discoloration", "Hairline Cracks", "Plaster Damage", "Worn-Out Surface Paint", "Perfect Hole"],
+    "Wood Surface": ["Discoloration", "Grain Patterns", "Puncture Marks"]
+  },
+  "Need Professional Intervention": {
+    "Brick Surface": ["Foundation Settlement Damage", "Structural Crack (Brick Surface)"],
+    "Concrete Surface": ["Expose Beams", "Structural Crack", "Hole", "Internal Reinforcement Damage", "Glass Cracks"],
+    "Wood Surface": ["Decay", "Hole", "Critical Wood Defect"]
+  },
+  "Poor Condition": {
+    "Brick Surface": ["Not Proper Segmentation"],
+    "Concrete Surface": ["Map Cracking","Not Proper Segmentation", "Split Cracks", "Rusty Surface"],
+    "Wood Surface": ["Crusting Cracks", "Deterioration"]
+  },
+  "Not Classified": {
+    "Undefined": [],
+    "PII Face": [],
+    "PII ID and Cards": [],
+    "PII Text": [],
+    "Patterned Surface": [],
+    "Natural Stone": [],
+    "Tree Surface": []
+  }
+};
+
+// ── Mock Data ─────────────────────────────────────────────────────────────
+const initialUsers = [
+  { id: 1, email: "johndoe@gmail.com", location: "Muzon", tag: "Structural", photos: Array.from({length: 24}, (_, i) => i + 1), createdAt: new Date("2024-03-25T10:00:00") },
+  { id: 2, email: "alicesmith@yahoo.com", location: "Manila", tag: "Structural", photos: Array.from({length: 5}, (_, i) => i + 101), createdAt: new Date("2024-03-24T14:30:00") },
+  { id: 3, email: "bob.builder@outlook.com", location: "Quezon City", tag: "Electrical", photos: Array.from({length: 12}, (_, i) => i + 201), createdAt: new Date("2024-03-26T09:15:00") },
+];
+
+const ITEMS_PER_PAGE = 10;
+
+export default function UserContributionPage() {
+  const [usersList, setUsersList] = useState(initialUsers);
+  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+  const [viewMode, setViewMode] = useState<"grid" | "detail">("grid");
+  
+  const [currentPage, setCurrentPage] = useState(0);
+  const [currentPhotoId, setCurrentPhotoId] = useState<number | null>(null);
+  const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
+
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisComplete, setAnalysisComplete] = useState(false);
+
+  const [isAnalyzingAll, setIsAnalyzingAll] = useState(false);
+  const [analyzeAllComplete, setAnalyzeAllComplete] = useState(false);
+
+  // Dynamic Dropdown States for Single Photo Analysis
+  const [selectedCondition, setSelectedCondition] = useState<string>("Need Professional Intervention");
+  const [selectedMaterial, setSelectedMaterial] = useState<string>("Concrete Surface");
+  const [selectedHazard, setSelectedHazard] = useState<string>("Expose Beams");
+
+  // Deletion state
+  const [isDeleteWarningOpen, setIsDeleteWarningOpen] = useState(false);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
+
+  const [isScrolling, setIsScrolling] = useState(false);
+
+  // Summary State
+  const [batchSummary, setBatchSummary] = useState<any[]>([]);
+
+  // ── Scroll Event Listener ───────────────────────────────────────────────
+  useEffect(() => {
+    let scrollTimeout: NodeJS.Timeout;
+
+    const handleScroll = () => {
+      setIsScrolling(true);
+      clearTimeout(scrollTimeout);
+      scrollTimeout = setTimeout(() => {
+        setIsScrolling(false);
+      }, 3000);
+    };
+
+    window.addEventListener("scroll", handleScroll, true);
+    scrollTimeout = setTimeout(() => setIsScrolling(false), 3000);
+
+    return () => {
+      window.removeEventListener("scroll", handleScroll, true);
+      clearTimeout(scrollTimeout);
+    };
+  }, []);
+
+  // ── Derived Data ────────────────────────────────────────────────────────
+  const sortedUsers = useMemo(() => {
+    return [...usersList]
+      .sort((a, b) => {
+        if (sortOrder === "newest") return b.createdAt.getTime() - a.createdAt.getTime();
+        return a.createdAt.getTime() - b.createdAt.getTime();
+      });
+  }, [usersList, sortOrder]);
+
+  const selectedUser = usersList.find(u => u.id === selectedUserId);
+  
+  const totalPhotos = selectedUser?.photos.length || 0;
+  const totalPages = Math.ceil(totalPhotos / ITEMS_PER_PAGE);
+  const currentGridPhotos = selectedUser?.photos.slice(currentPage * ITEMS_PER_PAGE, (currentPage + 1) * ITEMS_PER_PAGE) || [];
+  const currentPhotoIndex = selectedUser?.photos.findIndex(id => id === currentPhotoId) ?? -1;
+
+  // ── Handlers ────────────────────────────────────────────────────────────
+  const handleUserClick = (id: number) => {
+    setSelectedUserId(id);
+    setViewMode("grid");
+    setCurrentPage(0);
+    resetStates();
+  };
+
+  const resetStates = () => {
+    setIsAnalyzing(false);
+    setAnalysisComplete(false);
+    setIsAnalyzingAll(false);
+    setAnalyzeAllComplete(false);
+    setBatchSummary([]); // Clear summary
+  };
+
+  const handleImageClick = (photoId: number) => {
+    setCurrentPhotoId(photoId);
+    setViewMode("detail");
+    setIsAnalyzing(false);
+    setAnalysisComplete(false);
+    
+    // Reset dropdowns to defaults when opening a new image
+    setSelectedCondition("Need Professional Intervention");
+    setSelectedMaterial("Concrete Surface");
+    setSelectedHazard("Expose Beams");
+  };
+
+  const handleNextPage = () => {
+    if (currentPage < totalPages - 1) {
+      setCurrentPage(prev => prev + 1);
+      resetStates();
+    }
+  };
+
+  const handlePrevPage = () => {
+    if (currentPage > 0) {
+      setCurrentPage(prev => prev - 1);
+      resetStates();
+    }
+  };
+
+  const handleNextPhoto = () => {
+    if (!selectedUser || currentPhotoIndex === -1 || currentPhotoIndex >= selectedUser.photos.length - 1) return;
+    setCurrentPhotoId(selectedUser.photos[currentPhotoIndex + 1]);
+    resetStates();
+  };
+
+  const handlePrevPhoto = () => {
+    if (!selectedUser || currentPhotoIndex <= 0) return;
+    setCurrentPhotoId(selectedUser.photos[currentPhotoIndex - 1]);
+    resetStates();
+  };
+
+  // User Deletion Entry
+  const handleDeleteEntryRequest = () => {
+    setIsDeleteWarningOpen(true);
+  };
+
+  const handleConfirmDeleteEntry = () => {
+    if (!selectedUser) return;
+    setIsDeleteWarningOpen(false);
+    setIsDeletingUser(true);
+
+    setTimeout(() => {
+      setUsersList(prev => prev.filter(u => u.id !== selectedUser.id));
+      setIsDeletingUser(false);
+      setSelectedUserId(null);
+      setViewMode("grid");
+      setCurrentPhotoId(null);
+      resetStates();
+    }, 2000);
+  };
+
+  // Dynamic Dropdown Handlers
+  const handleConditionChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const cond = e.target.value;
+    setSelectedCondition(cond);
+    
+    const mats = Object.keys(CLASSIFICATION_DATA[cond] || {});
+    const firstMat = mats[0] || "";
+    setSelectedMaterial(firstMat);
+    
+    const hazs = CLASSIFICATION_DATA[cond]?.[firstMat] || [];
+    setSelectedHazard(hazs[0] || "");
+  };
+
+  const handleMaterialChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const mat = e.target.value;
+    setSelectedMaterial(mat);
+    
+    const hazs = CLASSIFICATION_DATA[selectedCondition]?.[mat] || [];
+    setSelectedHazard(hazs[0] || "");
+  };
+
+  // Single Photo Actions
+  const handleApproveSinglePhoto = () => {
+    if (!selectedUser || currentPhotoId === null) return;
+    
+    const newPhotos = selectedUser.photos.filter(id => id !== currentPhotoId);
+    
+    if (newPhotos.length === 0) {
+      setUsersList(prev => prev.filter(u => u.id !== selectedUser.id));
+      setSelectedUserId(null);
+      setViewMode("grid");
+      setCurrentPhotoId(null);
+      resetStates();
+    } else {
+      setUsersList(prev => prev.map(u => u.id === selectedUser.id ? { ...u, photos: newPhotos } : u));
+      const nextIndex = currentPhotoIndex < newPhotos.length ? currentPhotoIndex : newPhotos.length - 1;
+      setCurrentPhotoId(newPhotos[nextIndex]);
+      resetStates();
+    }
+  };
+
+  // Batch Actions
+  const handleAnalyzeAllClick = () => {
+    setIsAnalyzingAll(true);
+    setAnalyzeAllComplete(false);
+    setBatchSummary([]);
+  };
+
+  const handleApproveAllCurrentView = () => {
+    if (!selectedUser) return;
+    
+    const photosToRemove = new Set(currentGridPhotos);
+    const newPhotos = selectedUser.photos.filter(id => !photosToRemove.has(id));
+    
+    if (newPhotos.length === 0) {
+      setUsersList(prev => prev.filter(u => u.id !== selectedUser.id));
+      setSelectedUserId(null);
+      setViewMode("grid");
+      resetStates();
+    } else {
+      setUsersList(prev => prev.map(u => u.id === selectedUser.id ? { ...u, photos: newPhotos } : u));
+      const newTotalPages = Math.ceil(newPhotos.length / ITEMS_PER_PAGE);
+      if (currentPage >= newTotalPages && newTotalPages > 0) {
+        setCurrentPage(newTotalPages - 1);
+      }
+      resetStates();
+    }
+  };
+
+  // Generate Mock Summary based on displayed photos
+  const generateMockSummary = (photoIds: number[]) => {
+    const summary = [
+      { status: "Need Professional Intervention", material: "Wood", detail: "Critical Wood Defect", type: "danger", photos: [] as number[] },
+      { status: "Need Professional Intervention", material: "Concrete Surface", detail: "Expose Beams", type: "danger", photos: [] as number[] },
+      { status: "Good Condition", material: "Concrete Surface", detail: "Hairline Crack", type: "success", photos: [] as number[] },
+      { status: "Not Classified", material: "PII Face", detail: "", type: "neutral", photos: [] as number[] },
+    ];
+    
+    photoIds.forEach((id, index) => {
+      if (index % 4 === 0) summary[0].photos.push(id);
+      else if (index % 4 === 1) summary[1].photos.push(id);
+      else if (index % 4 === 2) summary[2].photos.push(id);
+      else summary[3].photos.push(id);
+    });
+
+    return summary.filter(s => s.photos.length > 0);
+  };
+
+return (
+    <div className="flex flex-col min-h-screen w-full bg-transparent p-6 font-sans">
+      
+      <DeleteUserContributeWarning isOpen={isDeleteWarningOpen} userEmail={selectedUser?.email} onConfirm={handleConfirmDeleteEntry} onCancel={() => setIsDeleteWarningOpen(false)} />
+      {isDeletingUser && <LoadingDeleteUserContribute />}
+
+      <style dangerouslySetInnerHTML={{ __html: `
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb {
+          background-color: ${isScrolling ? '#d1d5db' : 'transparent'}; 
+          border-radius: 10px; transition: background-color 0.3s ease;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+          background-color: ${isScrolling ? '#4b5563' : 'transparent'}; 
+        }
+        ::-webkit-scrollbar-button { display: none; }
+      `}} />
+
+      <div className="flex flex-col xl:flex-row gap-6">
+        
+        {/* Left Panel: User List */}
+        <div className={`w-full xl:w-[350px] bg-white dark:bg-gray-900 rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-700 shadow-sm flex-col flex-shrink-0 h-fit ${selectedUserId ? 'hidden xl:flex' : 'flex'}`}>
+          <div className="p-5 border-b border-gray-100 dark:border-gray-700/50">
+            <h1 className="text-lg font-bold text-gray-800 dark:text-gray-100">User Contribution</h1>
+          </div>
+
+          <div className="p-4 border-b border-gray-100 dark:border-gray-700/50 flex items-center justify-between">
+            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Sort By</span>
+            <button onClick={() => setSortOrder(s => s === "newest" ? "oldest" : "newest")} className="text-gray-500 dark:text-gray-400 hover:text-[#bc3243] dark:hover:text-red-400 flex items-center gap-1 transition-colors px-3 py-1.5 rounded-full hover:bg-red-50 dark:hover:bg-gray-800 flex-shrink-0">
+              <FilterMenuIcon />
+              <span className="text-xs font-bold whitespace-nowrap">{sortOrder === "newest" ? "Newest" : "Oldest"}</span>
+            </button>
+          </div>
+
+          <div className="w-full">
+            {sortedUsers.length === 0 ? (
+              <p className="text-center text-gray-400 dark:text-gray-500 text-sm py-8">No pending contributions.</p>
+            ) : (
+              sortedUsers.map((user) => {
+                const isSelected = selectedUserId === user.id;
+                return (
+                  <div key={user.id} onClick={() => handleUserClick(user.id)} className={`cursor-pointer transition-colors border-b border-gray-100 dark:border-gray-700/50 last:border-b-0 ${isSelected ? 'bg-red-50 dark:bg-red-900/20 border-l-4 border-l-[#bc3243]' : 'bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800/50 border-l-4 border-l-transparent'}`}>
+                    <div className="p-4 flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{user.email}</h3>
+                        <div className="flex items-center gap-1 text-[11px] text-gray-400 dark:text-gray-500 mt-1">
+                          <MapPinIcon /> {user.location}
+                        </div>
+                      </div>
+                      <ChevronRightIcon />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Right Panel: Content Area */}
+        <div className={`flex-1 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm flex-col min-h-[500px] h-fit ${!selectedUserId ? 'hidden xl:flex' : 'flex'}`}>
+          
+          {!selectedUser && (
+            <div className="flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 py-40">
+              <ImageIcon />
+              <p className="mt-4 text-sm font-medium">Select a user to manage its contribution.</p>
+            </div>
+          )}
+
+          {/* Grid View State */}
+          {selectedUser && viewMode === "grid" && (
+            <div className="p-6 md:p-8 flex flex-col">
+              <div className="flex justify-between items-start mb-6">
+                <div className="flex items-center gap-3">
+                  <button className="xl:hidden mt-1 text-gray-600 dark:text-gray-300 hover:text-black dark:hover:text-gray-100 transition-colors" onClick={() => setSelectedUserId(null)}><BackArrowIcon /></button>
+                  <div>
+                    <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">{selectedUser.email}</h2>
+                    <span className="inline-block mt-1 px-3 py-0.5 bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded-full text-[10px] font-medium border border-transparent dark:border-gray-700">
+                      {selectedUser.tag}
+                    </span>
+                  </div>
+                </div>
+                
+                <div className="flex items-center gap-4">
+                  <div className="text-sm font-semibold text-gray-600 dark:text-gray-400 hidden sm:block">Total Photos: {totalPhotos}</div>
+                  <button onClick={handleDeleteEntryRequest} className="flex items-center gap-1.5 px-3 py-1.5 border border-[#bc3243] dark:border-red-900/50 text-[#bc3243] dark:text-red-400 rounded-lg text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors shadow-sm">
+                    <TrashIcon /> <span className="hidden sm:block">Delete Entry</span>
+                  </button>
+                </div>
+              </div>
+
+              {isAnalyzingAll ? (
+                <div className="py-20"><LoadingAnalyzeAll onComplete={() => { setIsAnalyzingAll(false); setAnalyzeAllComplete(true); setBatchSummary(generateMockSummary(currentGridPhotos)); }} /></div>
+              ) : currentGridPhotos.length === 0 ? (
+                <div className="flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 py-20"><p>No photos remaining for this user.</p></div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 mb-4">
+                    {currentGridPhotos.map((photoId) => (
+                      <div key={photoId} onClick={() => handleImageClick(photoId)} className={`aspect-[4/3] bg-gray-200 dark:bg-gray-800 rounded-md cursor-pointer hover:bg-gray-300 dark:hover:bg-gray-700 transition-colors flex items-center justify-center relative overflow-hidden ${analyzeAllComplete ? 'border-2 border-[#34d399]' : 'border border-transparent dark:border-gray-700'}`}>
+                         <span className="text-gray-400 dark:text-gray-500 text-xs font-bold">IMG_{photoId}</span>
+                         {analyzeAllComplete && (<div className="absolute top-1 right-1 bg-[#34d399] text-white p-0.5 rounded-full"><CheckIcon /></div>)}
+                      </div>
+                    ))}
+                  </div>
+
+                  {totalPages > 1 && (
+                    <div className="flex justify-between items-center mt-4 border-t border-gray-100 dark:border-gray-700/50 pt-4">
+                      <button onClick={handlePrevPage} disabled={currentPage === 0} className={`flex items-center gap-1 text-sm font-semibold transition-colors ${currentPage === 0 ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed' : 'text-[#bc3243] dark:text-red-400 hover:text-[#a32838]'}`}>
+                        <ChevronLeftIcon /> Previous
+                      </button>
+                      <span className="text-xs font-bold text-gray-400 dark:text-gray-500">Page {currentPage + 1} of {totalPages}</span>
+                      <button onClick={handleNextPage} disabled={currentPage >= totalPages - 1} className={`flex items-center gap-1 text-sm font-semibold transition-colors ${currentPage >= totalPages - 1 ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed' : 'text-[#bc3243] dark:text-red-400 hover:text-[#a32838]'}`}>
+                        Next <ChevronRightIcon />
+                      </button>
+                    </div>
+                  )}
+
+                  {analyzeAllComplete && batchSummary.length > 0 && (
+                    <div className="mt-8 border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-300">
+                      <div className="bg-gray-100 dark:bg-gray-800/80 px-4 py-2 border-b border-gray-200 dark:border-gray-700">
+                        <h3 className="text-xs font-bold text-gray-700 dark:text-gray-400 tracking-wider uppercase">Summary</h3>
+                      </div>
+                      <div className="p-4 flex flex-col gap-3 bg-white dark:bg-gray-900">
+                        {batchSummary.map((item, idx) => {
+                          let bgClass = "bg-gray-50 border-gray-200 text-gray-700 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300";
+                          let dotClass = "bg-gray-400";
+                          if (item.type === "danger") {
+                            bgClass = "bg-red-50 border-red-200 text-red-700 dark:bg-red-900/20 dark:border-red-900/50 dark:text-red-400";
+                            dotClass = "bg-red-500";
+                          } else if (item.type === "success") {
+                            bgClass = "bg-green-50 border-green-200 text-green-700 dark:bg-green-900/20 dark:border-green-900/50 dark:text-green-400";
+                            dotClass = "bg-green-500";
+                          }
+                          return (
+                            <div key={idx} className={`px-4 py-3 rounded-lg border flex items-start sm:items-center gap-3 ${bgClass}`}>
+                              <span className={`w-2 h-2 rounded-full mt-1.5 sm:mt-0 flex-shrink-0 ${dotClass}`}></span>
+                              <div className="flex-1 text-sm leading-relaxed">
+                                <span className="font-bold">{item.status}</span>
+                                {item.material && <span className="font-medium ml-1">({item.material})</span>}
+                                {item.detail && <span className="font-medium ml-1">({item.detail})</span>}
+                                <span className="font-bold ml-2">: Photo {item.photos.map((p: number) => `${p}`).join(', ')}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {!isAnalyzingAll && currentGridPhotos.length > 0 && (
+                <div className="mt-8 flex justify-center pb-4 pt-4 border-t border-gray-100 dark:border-gray-700/50">
+                  {analyzeAllComplete ? (
+                    <div className="flex gap-4 w-full max-w-2xl">
+                      <button onClick={handleAnalyzeAllClick} className="flex-1 bg-white dark:bg-gray-900 border border-[#bc3243] dark:border-red-900/50 text-[#bc3243] dark:text-red-400 py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors">
+                        <ScanIcon /> Analyze Again
+                      </button>
+                      <button onClick={handleApproveAllCurrentView} className="flex-1 bg-[#34d399] hover:bg-[#10b981] text-white py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-sm">
+                        <CheckIcon /> Approve Current ({currentGridPhotos.length})
+                      </button>
+                    </div>
+                  ) : (
+                    <button onClick={handleAnalyzeAllClick} className="w-full max-w-2xl bg-[#bc3243] hover:bg-[#a32838] text-white py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors">
+                      <ScanIcon /> Analyze All
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Detail View State */}
+          {selectedUser && viewMode === "detail" && currentPhotoId && (
+            <div className="flex flex-col p-6 md:p-8">
+              <div className="flex items-start mb-6 gap-4">
+                <div onClick={() => { setViewMode("grid"); resetStates(); }} className="mt-1 text-gray-600 dark:text-gray-300 hover:text-black dark:hover:text-gray-100 transition-colors cursor-pointer"><BackArrowIcon /></div>
+                <div className="flex-1">
+                  <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">{selectedUser.email}</h2>
+                  <span className="inline-block mt-1 px-3 py-0.5 bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded-full text-[10px] font-medium border border-transparent dark:border-gray-700">
+                    {selectedUser.tag}
+                  </span>
+                </div>
+                <div className="text-sm font-semibold text-gray-600 dark:text-gray-400 mt-1 hidden sm:block">Photo ID: {currentPhotoId}</div>
+              </div>
+
+              {isAnalyzing ? (
+                 <LoadingAnalyzePhoto onComplete={() => { /* randomization logic omitted for brevity */ setIsAnalyzing(false); setAnalysisComplete(true); }} />
+              ) : (
+                <div className="flex items-center justify-center mb-6 relative px-4 sm:px-12 max-w-[600px] mx-auto w-full">
+                  <button onClick={handlePrevPhoto} disabled={currentPhotoIndex <= 0} className={`absolute left-0 sm:left-4 p-2 transition-colors ${currentPhotoIndex <= 0 ? 'text-gray-300 dark:text-gray-700 cursor-not-allowed' : 'text-[#bc3243] dark:text-red-400 hover:text-[#a32838]'}`}>
+                    <ChevronLeftIcon /> 
+                  </button>
+                  <div className="w-full aspect-[4/3] bg-gray-200 dark:bg-gray-800 rounded-lg flex items-center justify-center shadow-inner border border-transparent dark:border-gray-700">
+                    <span className="text-2xl font-bold text-gray-400 dark:text-gray-500 tracking-wide">IMG_{currentPhotoId}</span>
+                  </div>
+                  <button onClick={handleNextPhoto} disabled={currentPhotoIndex >= selectedUser.photos.length - 1} className={`absolute right-0 sm:right-4 p-2 transition-colors ${currentPhotoIndex >= selectedUser.photos.length - 1 ? 'text-gray-300 dark:text-gray-700 cursor-not-allowed' : 'text-[#bc3243] dark:text-red-400 hover:text-[#a32838]'}`}>
+                    <ChevronRightIcon /> 
+                  </button>
+                </div>
+              )}
+
+              <div className="flex justify-center gap-4 mb-8 max-w-[500px] mx-auto w-full">
+                <button onClick={handleApproveSinglePhoto} className="flex-1 border border-[#bc3243] dark:border-red-900/50 text-[#bc3243] dark:text-red-400 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors">
+                  <TrashIcon /> Delete Photo
+                </button>
+                <button onClick={() => { setIsAnalyzing(true); setAnalysisComplete(false); }} disabled={isAnalyzing} className={`flex-1 text-white py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${isAnalyzing ? 'bg-red-300 dark:bg-red-900/50 cursor-not-allowed' : 'bg-[#bc3243] hover:bg-[#a32838]'}`}>
+                  <ScanIcon /> {analysisComplete ? 'Auto Analyze Again' : 'Auto Analyze'}
+                </button>
+              </div>
+
+              <div className={`border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden shadow-sm max-w-3xl mx-auto w-full mb-8 transition-opacity ${isAnalyzing ? 'opacity-50 pointer-events-none' : 'opacity-100'}`}>
+                <div className="bg-[#bc3243] dark:bg-red-950/80 text-white px-4 py-2 text-sm font-semibold">Classification</div>
+                <div className="p-6 bg-white dark:bg-gray-900 flex flex-col gap-4">
+                  <div>
+                    <label className="text-[11px] uppercase text-gray-500 dark:text-gray-400 font-semibold mb-1 block tracking-wider">Condition</label>
+                    <select value={selectedCondition} onChange={handleConditionChange} className="w-full border border-gray-300 dark:border-gray-700 rounded-lg px-4 py-2.5 text-sm outline-none focus:border-[#bc3243] dark:focus:border-red-500 appearance-none bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 cursor-pointer">
+                      {Object.keys(CLASSIFICATION_DATA).map(cond => <option key={cond} value={cond}>{cond}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] uppercase text-gray-500 dark:text-gray-400 font-semibold mb-1 block tracking-wider">Material / Surface</label>
+                    <select value={selectedMaterial} onChange={handleMaterialChange} disabled={Object.keys(CLASSIFICATION_DATA[selectedCondition] || {}).length === 0} className="w-full border border-gray-300 dark:border-gray-700 rounded-lg px-4 py-2.5 text-sm outline-none focus:border-[#bc3243] dark:focus:border-red-500 appearance-none bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 cursor-pointer">
+                      {Object.keys(CLASSIFICATION_DATA[selectedCondition] || {}).map(mat => <option key={mat} value={mat}>{mat}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] uppercase text-gray-500 dark:text-gray-400 font-semibold mb-1 block tracking-wider">Hazard / Detail</label>
+                    <select value={selectedHazard} onChange={(e) => setSelectedHazard(e.target.value)} disabled={(CLASSIFICATION_DATA[selectedCondition]?.[selectedMaterial] || []).length === 0} className="w-full border border-gray-300 dark:border-gray-700 rounded-lg px-4 py-2.5 text-sm outline-none focus:border-[#bc3243] dark:focus:border-red-500 appearance-none bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 cursor-pointer">
+                      {(CLASSIFICATION_DATA[selectedCondition]?.[selectedMaterial] || []).length > 0 ? (CLASSIFICATION_DATA[selectedCondition]?.[selectedMaterial] || []).map(haz => <option key={haz} value={haz}>{haz}</option>) : <option value="">None / Not Applicable</option>}
+                    </select>
+                  </div>
+                  <button onClick={handleApproveSinglePhoto} className="w-full bg-[#34d399] hover:bg-[#10b981] text-white py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors mt-2 shadow-sm">
+                    <CheckIcon /> Approve Photo
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

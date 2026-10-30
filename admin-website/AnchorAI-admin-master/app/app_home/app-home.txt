@@ -1,0 +1,818 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import LoadingAppHomePublish from "../../components/LoadingAppHomePublish";
+import LoadingDeleteAppHomeContent from "../../components/LoadingDeleteAppHomeContent";
+import DeleteAppHomeContent from "../../components/DeleteAppHomeContent";
+
+// ── Icons ─────────────────────────────────────────────────────────────────────
+const Icons = {
+  Search: () => (<svg viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 text-gray-400"><path fillRule="evenodd" d="M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 8a6 6 0 1 1 10.89 3.476l4.817 4.817a1 1 0 0 1-1.414 1.414l-4.816-4.816A6 6 0 0 1 2 8z" clipRule="evenodd" /></svg>),
+  PencilEdit: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>),
+  HomeOutline: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-12 h-12 text-gray-400"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>),
+  ReturnCurve: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5 text-gray-600 hover:text-black cursor-pointer"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v.5" /></svg>),
+  Trash: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>),
+  Plus: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 text-white hover:text-gray-200 cursor-pointer"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>),
+  PlusCircle: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 text-[#c83b4c] hover:text-red-700 cursor-pointer"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 11h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>),
+  SaveDisk: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>),
+  ChevronRight: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-gray-400"><polyline points="9 18 15 12 9 6"></polyline></svg>),
+  IconHouse: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6 text-red-400"><path d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z"/></svg>),
+  IconFire: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6 text-red-400"><path d="M12 2c0 0-3.5 3.5-3.5 7.5 0 2 1.5 3.5 3.5 3.5s3.5-1.5 3.5-3.5C15.5 5.5 12 2 12 2zm-1.5 9c-.83 0-1.5-.67-1.5-1.5 0-1.5 1.5-3.5 1.5-3.5s1.5 2 1.5 3.5c0 .83-.67 1.5-1.5 1.5z"/></svg>),
+  IconEvacuate: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6 text-red-400"><path d="M12 2c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm-1.5 17v-5l-2-2v5H7v-6l2.3-2.3c.4-.4 1-.6 1.6-.4l3.6 1.2c1.2.4 2 1.5 2 2.8v4.7h-2v-4.5c0-.6-.5-1.1-1.1-1.1L12 11.2V19h-1.5z"/></svg>),
+  IconBag: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6 text-red-400"><path d="M18 8h-2V6c0-2.21-1.79-4-4-4S8 3.79 8 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-8-2c0-1.1.9-2 2-2s2 .9 2 2v2h-4V6zm8 14H6V10h12v10z"/></svg>),
+  IconClock: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6 text-red-400"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>),
+  IconPolice: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6 text-red-400"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>),
+  IconMedical: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6 text-red-400"><path d="M19 3H5c-1.1 0-1.99.9-1.99 2L3 19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-1 11h-4v4h-4v-4H6v-4h4V6h4v4h4v4z"/></svg>),
+  IconAlert: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6 text-red-400"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>),
+  Close: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-3 h-3 cursor-pointer"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>),
+};
+
+// ── Types & Initial Data ──────────────────────────────────────────────────────
+
+type Category = "Hazards" | "Safety Guide" | "Emergency Hotlines";
+
+interface SectionItem {
+  id: string;
+  category: Category;
+  title: string;
+  subtitle: string;
+  icon: keyof typeof Icons;
+  description?: string;
+  commonTypes?: string[];
+  causes?: string[];
+  warningSigns?: string[];
+  tips?: { title: string; desc: string }[];
+  hotline?: string;
+  isDefault?: boolean; // Marks items that cannot be deleted
+}
+
+const initialMockSections: SectionItem[] = [
+  {
+    id: "structural",
+    category: "Hazards",
+    title: "Structural",
+    subtitle: "Description, common types, causes, & warning signs",
+    icon: "IconHouse",
+    description: "A structural hazard refers to any physical weakness or instability in a building or infrastructure that poses a risk of collapse, failure, or injury to people.",
+    commonTypes: ["Cracks", "Exposed Steel Beams", "Exposed Rebars"],
+    causes: ["Earthquakes or ground movement", "Heavy rainfall & flooding", "Poor construction materials", "Lack of building maintenance"],
+    warningSigns: ["Visible cracks on walls or ceilings", "Doors or windows that won't close", "Uneven or bouncy floors"],
+    isDefault: true,
+  },
+  {
+    id: "fire_elec",
+    category: "Hazards",
+    title: "Fire/Electrical",
+    subtitle: "Description, common types, causes, & warning signs",
+    icon: "IconFire",
+    description: "A fire or electrical hazard involves conditions that increase the likelihood of an uncontrolled fire or accidental contact with electrical energy, posing a risk of property damage, electrocution, or life-threatening burns.",
+    commonTypes: ["Exposed Wires", "Damaged Electrical Outlets"],
+    causes: ["Outdated Electrical Systems", "Improper Use of Extension Cords", "Poor Maintenance", "DIY Electrical Work"],
+    warningSigns: ["Flickering or Dimming Lights", "Burning Odors", "Discolored Outlets", "Frequent Breaker Tripping"],
+    isDefault: true,
+  },
+  {
+    id: "evac",
+    category: "Safety Guide",
+    title: "Evacuation Tips",
+    subtitle: "Description & tips",
+    icon: "IconEvacuate",
+    description: "An evacuation is the urgent and structured movement of people away from a hazardous area to a designated safe zone. Evacuating early and following established routes is the most effective way to prevent injury and loss of life during disasters like floods, fires, or structural collapses.",
+    tips: [
+      { title: "Know Your Zones", desc: "Familiarize yourself with the designated evacuation centers in your barangay before an emergency occurs." },
+      { title: "The 'Go-Bag' Rule", desc: "Keep a pre-packed bag containing 3 days of water, non-perishable food, a flashlight, extra batteries, and a first-aid kit near your primary exit." },
+    ],
+    isDefault: true,
+  },
+  {
+    id: "prep",
+    category: "Safety Guide",
+    title: "Safety Preparation",
+    subtitle: "Description & preparation tips",
+    icon: "IconBag",
+    description: "Proactive steps taken to ensure you and your family are ready for potential emergencies. Being prepared drastically reduces panic and increases safety.",
+    tips: [
+      { title: "Emergency Kit", desc: "Build an emergency kit with essentials like water, food, first aid, and tools." },
+      { title: "Family Plan", desc: "Discuss and document an emergency communication and meetup plan with your household." }
+    ],
+    isDefault: true,
+  },
+  {
+    id: "bda",
+    category: "Safety Guide",
+    title: "Before, During, & After",
+    subtitle: "Description & guide",
+    icon: "IconClock",
+    description: "A structured timeline approach to handling disasters. Knowing what to do at each phase is crucial for survival and recovery.",
+    tips: [
+      { title: "Before", desc: "Secure heavy furniture, stockpile supplies, and stay informed via weather updates." },
+      { title: "During", desc: "Stay calm, execute your emergency plan, drop/cover/hold if earthquake, or move to higher ground if flood." },
+      { title: "After", desc: "Check for injuries, avoid damaged structures, and wait for official all-clear signals." }
+    ],
+    isDefault: true,
+  },
+  {
+    id: "police",
+    category: "Emergency Hotlines",
+    title: "SJDM Police Station",
+    subtitle: "Hotline",
+    icon: "IconPolice",
+    hotline: "0916-432-0401",
+    isDefault: true,
+  },
+  {
+    id: "fire",
+    category: "Emergency Hotlines",
+    title: "Bureau of Fire Protection",
+    subtitle: "Hotline",
+    icon: "IconFire",
+    hotline: "0916-111-2222",
+    isDefault: true,
+  },
+  {
+    id: "health",
+    category: "Emergency Hotlines",
+    title: "City Health Office",
+    subtitle: "Hotline",
+    icon: "IconMedical",
+    hotline: "(044) 815-1234",
+    isDefault: true,
+  },
+  {
+    id: "natl",
+    category: "Emergency Hotlines",
+    title: "National Emergency",
+    subtitle: "Hotline",
+    icon: "IconAlert",
+    hotline: "911",
+    isDefault: true,
+  },
+];
+
+// ── Components ────────────────────────────────────────────────────────────────
+
+function ListItem({ item, isSelected, onClick }: { item: SectionItem; isSelected: boolean; onClick: () => void }) {
+  const IconComponent = Icons[item.icon as keyof typeof Icons] || Icons.HomeOutline;
+  
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center gap-4 w-full p-3 rounded-xl border transition-all ${
+        isSelected 
+          ? "bg-red-50 border-[#c83b4c]" 
+          : "bg-white border-gray-200 hover:border-[#c83b4c] hover:shadow-sm"
+      }`}
+    >
+      <div className={`flex items-center justify-center w-10 h-10 rounded-full flex-shrink-0 ${isSelected ? "bg-red-100" : "bg-red-50"}`}>
+        <IconComponent />
+      </div>
+      <div className="flex flex-col text-left flex-1 min-w-0">
+        <span className="text-sm font-bold text-gray-800 truncate">{item.title}</span>
+        <span className="text-[10px] text-gray-400 font-medium truncate">{item.subtitle}</span>
+      </div>
+      <Icons.ChevronRight />
+    </button>
+  );
+}
+
+// ── Main Page Component ───────────────────────────────────────────────────────
+
+export default function AppHomePage() {
+  const [sections, setSections] = useState<SectionItem[]>(initialMockSections);
+  const [searchQuery, setSearchQuery] = useState("");
+  
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
+
+  // Loading & Delete Modals
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  
+  // Validation Errors State
+  const [errors, setErrors] = useState<{
+    title?: string, 
+    description?: string, 
+    hotline?: string,
+    commonTypes?: string,
+    causes?: string,
+    warningSigns?: string,
+    tips?: string,
+  }>({});
+
+  // State for forms
+  const defaultFormData: SectionItem = {
+    id: "", category: "Hazards", title: "", subtitle: "Description, types, & signs", icon: "IconAlert",
+    description: "", commonTypes: [], causes: [], warningSigns: [], tips: [], hotline: "", isDefault: false
+  };
+  const [formData, setFormData] = useState<SectionItem>(defaultFormData);
+  
+  // Temporary inputs for array data
+  const [tempType, setTempType] = useState("");
+  const [tempCause, setTempCause] = useState("");
+  const [tempSign, setTempSign] = useState("");
+  const [tempTipTitle, setTempTipTitle] = useState("");
+  const [tempTipDesc, setTempTipDesc] = useState("");
+
+  // ── Scrollbar Visibility State ──────────────────────────────────────────────
+  const [isScrolling, setIsScrolling] = useState(true);
+
+  useEffect(() => {
+    let scrollTimeout: NodeJS.Timeout;
+
+    const handleScroll = () => {
+      setIsScrolling(true);
+      clearTimeout(scrollTimeout);
+      scrollTimeout = setTimeout(() => {
+        setIsScrolling(false);
+      }, 3000); 
+    };
+
+    window.addEventListener("scroll", handleScroll, true);
+
+    scrollTimeout = setTimeout(() => {
+      setIsScrolling(false);
+    }, 3000);
+
+    return () => {
+      window.removeEventListener("scroll", handleScroll, true);
+      clearTimeout(scrollTimeout);
+    };
+  }, []);
+
+  const filteredSections = sections.filter(s => 
+    s.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+    (s.description && s.description.toLowerCase().includes(searchQuery.toLowerCase()))
+  );
+
+  const selectedItem = sections.find(s => s.id === selectedId);
+  const showForm = isAdding || isEditing;
+
+  // Handlers
+  const handleAddClick = () => {
+    setFormData(defaultFormData);
+    setErrors({});
+    setIsAdding(true);
+    setIsEditing(false);
+    setSelectedId(null);
+  };
+
+  const handleEditClick = () => {
+    if (selectedItem) {
+      setFormData({ ...selectedItem });
+      setErrors({});
+      setIsEditing(true);
+      setIsAdding(false);
+    }
+  };
+
+  const handleDeleteClick = () => {
+    setIsDeleteModalOpen(true);
+  };
+
+  const confirmDelete = () => {
+    if (selectedId) {
+      setIsDeleteModalOpen(false);
+      setIsDeleting(true);
+
+      setTimeout(() => {
+        setSections(prev => prev.filter(s => s.id !== selectedId));
+        setSelectedId(null);
+        setIsDeleting(false);
+      }, 2000);
+    }
+  };
+
+  const handleItemClick = (id: string) => {
+    setSelectedId(id);
+    setErrors({});
+    setIsAdding(false);
+    setIsEditing(false);
+  };
+
+  const handleBack = () => {
+    setErrors({});
+    if (isEditing) {
+      setIsEditing(false);
+    } else {
+      setIsAdding(false);
+      setSelectedId(null); 
+    }
+  };
+
+  const handlePublish = () => {
+    const newErrors: typeof errors = {};
+
+    if (!formData.title.trim()) newErrors.title = "Section Title is required.";
+    if (formData.category === "Hazards" || formData.category === "Safety Guide") {
+      if (!formData.description?.trim()) newErrors.description = "A description is required to publish this section.";
+    }
+    if (formData.category === "Hazards") {
+      if (!formData.commonTypes?.length) newErrors.commonTypes = "Please add at least one common type.";
+      else if (tempType.trim()) newErrors.commonTypes = "You have un-added text. Click '+' to add it.";
+
+      if (!formData.causes?.length) newErrors.causes = "Please add at least one cause.";
+      else if (tempCause.trim()) newErrors.causes = "You have un-added text. Click '+' to add it.";
+
+      if (!formData.warningSigns?.length) newErrors.warningSigns = "Please add at least one warning sign.";
+      else if (tempSign.trim()) newErrors.warningSigns = "You have un-added text. Click '+' to add it.";
+    }
+    if (formData.category === "Safety Guide") {
+      if (!formData.tips?.length) newErrors.tips = "Please add at least one topic/tip.";
+      else if (tempTipTitle.trim() || tempTipDesc.trim()) newErrors.tips = "You have an un-added topic. Click 'Add Topic' first.";
+    }
+    if (formData.category === "Emergency Hotlines") {
+      if (!formData.hotline?.trim()) newErrors.hotline = "A valid hotline number is required.";
+    }
+
+    if (Object.keys(newErrors).length > 0) {
+      setErrors(newErrors);
+      return;
+    }
+
+    // Trigger Publishing Animation
+    setIsPublishing(true);
+
+    setTimeout(() => {
+      if (isAdding) {
+        const newSection = { ...formData, id: Date.now().toString() };
+        setSections([newSection, ...sections]);
+        setSelectedId(newSection.id);
+      } else if (isEditing) {
+        setSections(sections.map(s => s.id === formData.id ? formData : s));
+      }
+      
+      setIsAdding(false);
+      setIsEditing(false);
+      setErrors({});
+      setIsPublishing(false);
+    }, 2000);
+  };
+
+  // Array Add Handlers
+  const pushArrayItem = (key: "commonTypes" | "causes" | "warningSigns", value: string, setter: (val: string) => void) => {
+    if (!value.trim()) return;
+    setFormData(prev => ({ ...prev, [key]: [...(prev[key] || []), value.trim()] }));
+    setter("");
+    if (errors[key]) setErrors(prev => ({ ...prev, [key]: undefined }));
+  };
+
+  const removeArrayItem = (key: "commonTypes" | "causes" | "warningSigns", index: number) => {
+    setFormData(prev => {
+      const arr = [...(prev[key] || [])];
+      arr.splice(index, 1);
+      return { ...prev, [key]: arr };
+    });
+  };
+
+  const addTip = () => {
+    if (!tempTipTitle.trim() || !tempTipDesc.trim()) return;
+    setFormData(prev => ({ 
+      ...prev, 
+      tips: [...(prev.tips || []), { title: tempTipTitle.trim(), desc: tempTipDesc.trim() }] 
+    }));
+    setTempTipTitle("");
+    setTempTipDesc("");
+    if (errors.tips) setErrors(prev => ({ ...prev, tips: undefined }));
+  };
+
+  const removeTip = (index: number) => {
+    setFormData(prev => {
+      const tips = [...(prev.tips || [])];
+      tips.splice(index, 1);
+      return { ...prev, tips };
+    });
+  };
+
+  // Group sections by category
+  const hazards = filteredSections.filter(s => s.category === "Hazards");
+  const safetyGuides = filteredSections.filter(s => s.category === "Safety Guide");
+  const hotlines = filteredSections.filter(s => s.category === "Emergency Hotlines");
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col gap-6 p-6">
+      
+      {/* Loaders & Modals */}
+      {isPublishing && <LoadingAppHomePublish />}
+      {isDeleting && <LoadingDeleteAppHomeContent />}
+      <DeleteAppHomeContent 
+        isOpen={isDeleteModalOpen} 
+        onClose={() => setIsDeleteModalOpen(false)} 
+        onConfirm={confirmDelete} 
+        sectionTitle={selectedItem?.title} 
+      />
+
+      {/* ── Dynamic Scrollbar Styles ── */}
+      <style dangerouslySetInnerHTML={{ __html: `
+        ::-webkit-scrollbar, .custom-scrollbar::-webkit-scrollbar {
+          width: 5px;
+          height: 5px;
+        } 
+        ::-webkit-scrollbar-track, .custom-scrollbar::-webkit-scrollbar-track {
+          background: transparent;
+        } 
+        ::-webkit-scrollbar-thumb, .custom-scrollbar::-webkit-scrollbar-thumb {
+          background-color: ${isScrolling ? '#d1d5db' : 'transparent'}; 
+          border-radius: 10px;
+          transition: background-color 0.3s ease;
+        } 
+        ::-webkit-scrollbar-button, .custom-scrollbar::-webkit-scrollbar-button {
+          display: none;
+        } 
+      `}} />
+
+      {/* ── Top Search Bar ── */}
+      <div className="relative w-full flex-shrink-0">
+        <span className="absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none">
+          <Icons.Search />
+        </span>
+        <input 
+          type="text" 
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search Advisory or Description..." 
+          className="w-full pl-11 pr-4 py-3.5 text-sm border border-gray-200 rounded-2xl focus:outline-none focus:border-[#c83b4c] focus:ring-1 focus:ring-[#c83b4c] bg-white shadow-sm transition-all" 
+        />
+      </div>
+
+      {/* ── Main Content Split View ── */}
+      <div className="flex flex-col xl:flex-row gap-6 items-start w-full">
+        
+        {/* ── LEFT COLUMN: MASTER LIST ── */}
+        <div className={`w-full xl:w-[320px] 2xl:w-[380px] bg-white rounded-2xl border border-gray-200 shadow-sm flex-col flex-shrink-0 ${showForm || selectedItem ? "hidden xl:flex" : "flex"}`}>
+          
+          <div className="flex items-center justify-between p-5 border-b border-gray-100">
+            <div className="flex flex-col">
+                <h2 className="text-xl font-bold text-gray-800">Home Tab Editor</h2>
+                <span className="text-[11px] text-gray-400 font-medium">Manage app content</span>
+            </div>
+            <button 
+              onClick={handleAddClick}
+              className="flex items-center gap-1.5 bg-[#c83b4c] text-white px-4 py-2 rounded-full text-[11px] font-bold shadow-sm hover:bg-red-700 transition-colors"
+            >
+              <Icons.PencilEdit /> Add Section
+            </button>
+          </div>
+
+          <div className="p-5 flex flex-col gap-6">
+            
+            {/* Hazards Section */}
+            {hazards.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <span className="text-[10px] font-bold text-gray-400 tracking-wider uppercase">Hazards</span>
+                <div className="flex flex-col gap-3">
+                  {hazards.map(item => (
+                    <ListItem key={item.id} item={item} isSelected={selectedId === item.id && !showForm} onClick={() => handleItemClick(item.id)} />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Safety Guide Section */}
+            {safetyGuides.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <span className="text-[10px] font-bold text-gray-400 tracking-wider uppercase">Safety Guide</span>
+                <div className="flex flex-col gap-3">
+                  {safetyGuides.map(item => (
+                    <ListItem key={item.id} item={item} isSelected={selectedId === item.id && !showForm} onClick={() => handleItemClick(item.id)} />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Emergency Hotlines Section */}
+            {hotlines.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <span className="text-[10px] font-bold text-gray-400 tracking-wider uppercase">Emergency Hotlines</span>
+                <div className="flex flex-col gap-3">
+                  {hotlines.map(item => (
+                    <ListItem key={item.id} item={item} isSelected={selectedId === item.id && !showForm} onClick={() => handleItemClick(item.id)} />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {filteredSections.length === 0 && (
+               <p className="text-sm text-gray-400 text-center py-4">No results found.</p>
+            )}
+
+          </div>
+        </div>
+
+        {/* ── RIGHT COLUMN: DYNAMIC CONTENT ── */}
+        <div className={`flex-1 w-full bg-transparent flex flex-col ${showForm || selectedItem ? "block" : "hidden xl:flex"}`}>
+          
+          {/* STATE 1: EMPTY */}
+          {!showForm && !selectedItem && (
+            <div className="flex flex-col items-center justify-center h-[400px] text-center p-6 text-gray-400 bg-white rounded-2xl border border-gray-200 shadow-sm sticky top-6">
+              <Icons.HomeOutline />
+              <p className="mt-4 text-sm font-medium">Select a section to view or edit its content.</p>
+            </div>
+          )}
+
+          {/* STATE 2: ADD / EDIT SECTION */}
+          {showForm && (
+            <div className="flex flex-col animate-in fade-in slide-in-from-bottom-2 duration-300">
+               <div className="flex items-center justify-between mb-3 px-1">
+                <button onClick={handleBack} className="xl:hidden flex items-center gap-1"><Icons.ReturnCurve /> <span className="text-sm text-gray-600 font-medium">Back</span></button>
+                <div className="flex ml-auto">
+                  <button onClick={handlePublish} className="flex items-center gap-1.5 px-4 py-1.5 bg-[#c83b4c] text-white text-[11px] font-bold rounded-full shadow-sm hover:bg-red-700">
+                    <Icons.SaveDisk /> {isEditing ? "Update Changes" : "Publish"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm flex flex-col p-6 gap-6">
+
+                {/* Editable Banner & Category Capsules */}
+                <div className="bg-[#c83b4c] px-6 py-5 rounded-xl shadow-sm flex flex-col gap-4">
+                  <div className="flex flex-col gap-1">
+                    <input
+                      type="text"
+                      value={formData.title}
+                      disabled={isEditing}
+                      onChange={(e) => {
+                        setFormData({ ...formData, title: e.target.value });
+                        if (errors.title) setErrors({ ...errors, title: undefined }); 
+                      }}
+                      placeholder="Enter Section Title..."
+                      className={`bg-transparent border-b ${
+                        isEditing 
+                          ? "border-transparent text-white/80 cursor-not-allowed" 
+                          : "border-red-300/50 focus:border-white text-white"
+                      } text-2xl font-bold focus:outline-none placeholder:text-red-200 pb-1 w-full`}
+                    />
+                    {errors.title && (
+                      <span className="text-xs text-white bg-red-900/60 w-fit px-2 py-1 rounded mt-1 font-medium">
+                        {errors.title}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Category Capsules */}
+                  <div className="flex flex-col gap-2">
+                    <span className="text-[10px] text-red-100 font-bold uppercase tracking-wider">
+                      {isEditing ? "Category" : "Select Category"}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(["Hazards", "Safety Guide", "Emergency Hotlines"] as Category[]).map(cat => (
+                        <button
+                          key={cat}
+                          disabled={isEditing}
+                          onClick={() => {
+                            setFormData({ 
+                              ...formData, 
+                              category: cat, 
+                              subtitle: cat === "Emergency Hotlines" ? "Hotline" : "Description, types, & signs" 
+                            });
+                            setErrors({});
+                          }}
+                          className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+                            formData.category === cat
+                              ? "bg-white text-[#c83b4c] shadow-sm"
+                              : "bg-red-800/40 text-red-100 " + (!isEditing ? "hover:bg-red-800/60" : "opacity-50 cursor-not-allowed")
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Dynamic Form based on Category */}
+                {(formData.category === "Hazards" || formData.category === "Safety Guide") && (
+                    <div className="flex flex-col gap-1">
+                      <div className={`border ${errors.description ? 'border-red-500' : 'border-gray-200'} rounded-xl overflow-hidden transition-colors`}>
+                          <div className={`${errors.description ? 'bg-red-500' : 'bg-[#c83b4c]'} px-4 py-2 text-white text-sm font-bold transition-colors`}>Description</div>
+                          <textarea 
+                            value={formData.description || ""}
+                            onChange={(e) => {
+                              setFormData({...formData, description: e.target.value});
+                              if (errors.description) setErrors({...errors, description: undefined});
+                            }}
+                            placeholder="Write a description" 
+                            className="w-full p-4 text-xs text-gray-800 resize-none h-24 focus:outline-none" 
+                          />
+                      </div>
+                      {errors.description && (
+                        <span className="text-xs text-red-500 font-bold ml-1">{errors.description}</span>
+                      )}
+                    </div>
+                )}
+
+                {formData.category === "Hazards" && (
+                    <>
+                        <div className="flex flex-col gap-1">
+                          <div className={`border ${errors.commonTypes ? 'border-red-500' : 'border-[#c83b4c]'} rounded-xl overflow-hidden`}>
+                              <div className={`${errors.commonTypes ? 'bg-red-500' : 'bg-[#c83b4c]'} px-4 py-2 flex gap-2 transition-colors`}>
+                                  <input value={tempType} onChange={e => { setTempType(e.target.value); if(errors.commonTypes) setErrors({...errors, commonTypes: undefined}); }} onKeyDown={(e) => e.key === 'Enter' && pushArrayItem("commonTypes", tempType, setTempType)} type="text" placeholder="Add Common Type..." className="flex-1 bg-white text-xs text-gray-800 p-1.5 rounded focus:outline-none" />
+                                  <button onClick={() => pushArrayItem("commonTypes", tempType, setTempType)} className="text-white"><Icons.Plus /></button>
+                              </div>
+                              <div className="p-4 flex flex-wrap gap-2">
+                                  {formData.commonTypes?.map((type, i) => (
+                                    <span key={i} className="flex items-center gap-1 px-3 py-1 rounded-full text-[11px] border border-[#c83b4c] text-[#c83b4c]">
+                                      {type} <button onClick={() => removeArrayItem("commonTypes", i)}><Icons.Close /></button>
+                                    </span>
+                                  ))}
+                                  {(!formData.commonTypes || formData.commonTypes.length === 0) && <span className="text-xs text-gray-400">No common types added.</span>}
+                              </div>
+                          </div>
+                          {errors.commonTypes && <span className="text-xs text-red-500 font-bold ml-1">{errors.commonTypes}</span>}
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <div className={`border ${errors.causes ? 'border-red-500' : 'border-[#c83b4c]'} rounded-xl overflow-hidden`}>
+                              <div className={`${errors.causes ? 'bg-red-500' : 'bg-[#c83b4c]'} px-4 py-2 flex gap-2 transition-colors`}>
+                                  <input value={tempCause} onChange={e => { setTempCause(e.target.value); if(errors.causes) setErrors({...errors, causes: undefined}); }} onKeyDown={(e) => e.key === 'Enter' && pushArrayItem("causes", tempCause, setTempCause)} type="text" placeholder="Add Cause..." className="flex-1 bg-white text-xs text-gray-800 p-1.5 rounded focus:outline-none" />
+                                  <button onClick={() => pushArrayItem("causes", tempCause, setTempCause)} className="text-white"><Icons.Plus /></button>
+                              </div>
+                              <div className="p-4 flex flex-col gap-2 text-xs text-gray-700 font-medium">
+                                  {formData.causes?.map((cause, i) => (
+                                    <div key={i} className="flex items-center justify-between bg-gray-50 p-2 rounded">
+                                      <div className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#c83b4c]" /> {cause}</div>
+                                      <button onClick={() => removeArrayItem("causes", i)} className="text-gray-400 hover:text-red-500"><Icons.Close /></button>
+                                    </div>
+                                  ))}
+                                  {(!formData.causes || formData.causes.length === 0) && <span className="text-xs text-gray-400">No causes added.</span>}
+                              </div>
+                          </div>
+                          {errors.causes && <span className="text-xs text-red-500 font-bold ml-1">{errors.causes}</span>}
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <div className={`border ${errors.warningSigns ? 'border-red-500' : 'border-[#c83b4c]'} rounded-xl overflow-hidden`}>
+                              <div className={`${errors.warningSigns ? 'bg-red-500' : 'bg-[#c83b4c]'} px-4 py-2 flex gap-2 transition-colors`}>
+                                  <input value={tempSign} onChange={e => { setTempSign(e.target.value); if(errors.warningSigns) setErrors({...errors, warningSigns: undefined}); }} onKeyDown={(e) => e.key === 'Enter' && pushArrayItem("warningSigns", tempSign, setTempSign)} type="text" placeholder="Add Warning Sign..." className="flex-1 bg-white text-xs text-gray-800 p-1.5 rounded focus:outline-none" />
+                                  <button onClick={() => pushArrayItem("warningSigns", tempSign, setTempSign)} className="text-white"><Icons.Plus /></button>
+                              </div>
+                              <div className="p-4 flex flex-col gap-2 text-xs text-gray-700 font-medium">
+                                  {formData.warningSigns?.map((sign, i) => (
+                                    <div key={i} className="flex items-center justify-between bg-gray-50 p-2 rounded">
+                                      <div className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#c83b4c]" /> {sign}</div>
+                                      <button onClick={() => removeArrayItem("warningSigns", i)} className="text-gray-400 hover:text-red-500"><Icons.Close /></button>
+                                    </div>
+                                  ))}
+                                  {(!formData.warningSigns || formData.warningSigns.length === 0) && <span className="text-xs text-gray-400">No warning signs added.</span>}
+                              </div>
+                          </div>
+                          {errors.warningSigns && <span className="text-xs text-red-500 font-bold ml-1">{errors.warningSigns}</span>}
+                        </div>
+                    </>
+                )}
+
+                 {formData.category === "Safety Guide" && (
+                    <>
+                        <div className={`border ${errors.tips ? 'border-red-500 bg-red-50/50' : 'border-[#c83b4c] bg-red-50/30'} rounded-xl overflow-hidden p-4 flex flex-col gap-3 transition-colors`}>
+                             <span className={`text-sm font-bold ${errors.tips ? 'text-red-600' : 'text-[#c83b4c]'}`}>Add New Topic / Tip</span>
+                             <input value={tempTipTitle} onChange={e => { setTempTipTitle(e.target.value); if(errors.tips) setErrors({...errors, tips: undefined}); }} type="text" placeholder="Topic Title (e.g., Secure Documents)" className="w-full bg-white border border-gray-200 text-sm text-gray-800 p-2 rounded focus:outline-none" />
+                             <textarea value={tempTipDesc} onChange={e => { setTempTipDesc(e.target.value); if(errors.tips) setErrors({...errors, tips: undefined}); }} placeholder="Topic Description..." className="w-full bg-white border border-gray-200 text-xs text-gray-800 p-2 rounded h-20 focus:outline-none resize-none" />
+                             <button onClick={addTip} className={`${errors.tips ? 'bg-red-500 hover:bg-red-600' : 'bg-[#c83b4c] hover:bg-red-700'} text-white text-xs font-bold py-2 rounded shadow-sm transition-colors`}>Add Topic</button>
+                             {errors.tips && <span className="text-xs text-red-500 font-bold mt-1">{errors.tips}</span>}
+                        </div>
+
+                        {formData.tips && formData.tips.length > 0 && (
+                          <div className="flex flex-col gap-3">
+                            <span className="text-sm font-bold text-gray-700">Current Topics</span>
+                            <div className="flex flex-col gap-2">
+                                {formData.tips.map((tip, i) => (
+                                  <div key={i} className="border border-gray-200 rounded-lg p-3 relative bg-white">
+                                    <button onClick={() => removeTip(i)} className="absolute top-3 right-3 text-gray-400 hover:text-red-500"><Icons.Close /></button>
+                                    <p className="text-sm font-bold text-gray-800 mb-1 pr-6">{tip.title}</p>
+                                    <p className="text-xs text-gray-600">{tip.desc}</p>
+                                  </div>
+                                ))}
+                            </div>
+                          </div>
+                        )}
+                    </>
+                )}
+
+                 {formData.category === "Emergency Hotlines" && (
+                    <div className="flex flex-col gap-1">
+                      <div className={`border ${errors.hotline ? 'border-red-500' : 'border-[#c83b4c]'} rounded-xl overflow-hidden transition-colors`}>
+                          <div className={`${errors.hotline ? 'bg-red-500' : 'bg-[#c83b4c]'} px-4 py-2 text-white text-sm font-bold transition-colors`}>Hotline Number</div>
+                          <input 
+                            type="text"
+                            value={formData.hotline || ""}
+                            onChange={(e) => {
+                              setFormData({...formData, hotline: e.target.value});
+                              if (errors.hotline) setErrors({...errors, hotline: undefined});
+                            }}
+                            placeholder="e.g. 0916-123-4567" 
+                            className="w-full p-4 text-lg font-bold text-gray-800 focus:outline-none" 
+                          />
+                      </div>
+                      {errors.hotline && (
+                        <span className="text-xs text-red-500 font-bold ml-1">{errors.hotline}</span>
+                      )}
+                    </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* STATE 3: VIEW EXISTING SECTION */}
+          {!showForm && selectedItem && (
+            <div className="flex flex-col animate-in fade-in slide-in-from-bottom-2 duration-300">
+               <div className="flex items-center justify-between mb-3 px-1">
+                <button onClick={handleBack} className="xl:hidden flex items-center gap-1"><Icons.ReturnCurve /> <span className="text-sm text-gray-600 font-medium">Back</span></button>
+                <div className="flex gap-2 ml-auto">
+                  {!selectedItem.isDefault && (
+                    <button 
+                      onClick={handleDeleteClick} 
+                      className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 bg-white text-red-500 border border-red-200 text-[10px] sm:text-[11px] font-bold rounded-full shadow-sm hover:bg-red-50 transition-colors"
+                    >
+                      <Icons.Trash /> Delete
+                    </button>
+                  )}
+                  <button 
+                    onClick={handleEditClick} 
+                    className="flex items-center gap-1.5 px-4 sm:px-5 py-1.5 sm:py-2 bg-[#c83b4c] text-white text-[11px] font-bold rounded-full shadow-sm hover:bg-red-700 transition-colors"
+                  >
+                    <Icons.PencilEdit /> Edit
+                  </button>
+                </div>
+              </div>
+
+               <div className="bg-white rounded-2xl border border-gray-200 shadow-sm flex flex-col p-6 gap-6">
+                   {/* Banner */}
+                    <div className="bg-[#c83b4c] px-6 py-5 rounded-xl shadow-sm text-white text-2xl font-bold flex flex-col gap-1">
+                       {selectedItem.title}
+                       <span className="text-xs text-red-100 font-medium">{selectedItem.category}</span>
+                    </div>
+
+                    {/* Category specific content */}
+                    {(selectedItem.category === "Hazards" || selectedItem.category === "Safety Guide") && selectedItem.description && (
+                        <div className="border border-gray-200 rounded-xl overflow-hidden">
+                            <div className="bg-[#c83b4c]/90 px-4 py-2 text-white text-sm font-bold">Description</div>
+                            <div className="p-4 text-sm text-gray-700 leading-relaxed bg-white">{selectedItem.description}</div>
+                        </div>
+                    )}
+
+                    {selectedItem.category === "Hazards" && (
+                        <>
+                            {selectedItem.commonTypes && selectedItem.commonTypes.length > 0 && (
+                                <div className="border border-gray-200 rounded-xl overflow-hidden">
+                                    <div className="bg-[#c83b4c]/90 px-4 py-2 text-white text-sm font-bold">Common Types</div>
+                                    <div className="p-4 flex flex-wrap gap-2 bg-white">
+                                        {selectedItem.commonTypes.map((type, i) => (
+                                            <span key={i} className="px-3 py-1 rounded-full text-[11px] border border-[#c83b4c] text-[#c83b4c] font-medium">{type}</span>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                            {selectedItem.causes && selectedItem.causes.length > 0 && (
+                                <div className="border border-gray-200 rounded-xl overflow-hidden">
+                                    <div className="bg-[#c83b4c]/90 px-4 py-2 text-white text-sm font-bold">Common Causes</div>
+                                    <div className="p-4 flex flex-col gap-2 text-sm text-gray-700 bg-white">
+                                        {selectedItem.causes.map((cause, i) => (
+                                             <div key={i} className="flex items-center gap-3"><span className="w-1.5 h-1.5 rounded-full bg-[#c83b4c] flex-shrink-0" /> {cause}</div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                             {selectedItem.warningSigns && selectedItem.warningSigns.length > 0 && (
+                                <div className="border border-gray-200 rounded-xl overflow-hidden">
+                                    <div className="bg-[#c83b4c]/90 px-4 py-2 text-white text-sm font-bold">Warning Signs</div>
+                                    <div className="p-4 flex flex-col gap-2 text-sm text-gray-700 bg-white">
+                                        {selectedItem.warningSigns.map((sign, i) => (
+                                             <div key={i} className="flex items-center gap-3"><span className="w-1.5 h-1.5 rounded-full bg-[#c83b4c] flex-shrink-0" /> {sign}</div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    {selectedItem.category === "Safety Guide" && selectedItem.tips && selectedItem.tips.length > 0 && (
+                        <div className="border border-gray-200 rounded-xl overflow-hidden">
+                              <div className="bg-[#c83b4c]/90 px-4 py-2 text-white text-sm font-bold">Tips / Guides</div>
+                              <div className="p-4 flex flex-col gap-5 text-sm text-gray-700 bg-white">
+                                {selectedItem.tips.map((tip, i) => (
+                                    <div key={i} className="flex items-start gap-3">
+                                        <span className="w-2 h-2 rounded-full bg-[#c83b4c] mt-1.5 flex-shrink-0" />
+                                        <p><span className="font-bold block mb-0.5">{tip.title}</span> {tip.desc}</p>
+                                    </div>
+                                ))}
+                              </div>
+                        </div>
+                    )}
+
+                    {selectedItem.category === "Emergency Hotlines" && selectedItem.hotline && (
+                         <div className="border border-[#c83b4c] rounded-xl overflow-hidden">
+                            <div className="bg-[#c83b4c] px-4 py-2 text-white text-sm font-bold">Hotline</div>
+                            <div className="p-6 text-2xl font-black text-center tracking-widest text-[#c83b4c] bg-white">{selectedItem.hotline}</div>
+                        </div>
+                    )}
+
+               </div>
+            </div>
+          )}
+
+        </div>
+      </div>
+    </div>
+  );
+}

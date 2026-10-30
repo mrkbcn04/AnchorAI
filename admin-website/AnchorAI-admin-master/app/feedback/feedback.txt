@@ -1,0 +1,449 @@
+"use client";
+
+import { useState, useEffect, Suspense } from "react";
+import { createPortal } from "react-dom";
+import { useSearchParams, useRouter } from "next/navigation";
+import FullFeedback from "../../components/FullFeedback";
+import ReplyFeedback from "../../components/ReplyFeedback";
+import Loading from "../../components/LoadingSendReply";
+import ReplyFeedbackSuccess from "../../components/ReplyFeedbackSuccess";
+import DeleteFeedback from "../../components/DeleteFeedback";
+import LoadingDeleteFeedback from "../../components/LoadingDeleteFeedback";
+import DeleteFeedbackSuccess from "../../components/DeleteFeedbackSuccess";
+
+// ── Icons ─────────────────────────────────────────────────────────────────────
+const Icons = {
+  Search: () => (<svg viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 text-gray-400"><path fillRule="evenodd" d="M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 8a6 6 0 1 1 10.89 3.476l4.817 4.817a1 1 0 0 1-1.414 1.414l-4.816-4.816A6 6 0 0 1 2 8z" clipRule="evenodd" /></svg>),
+  Menu: () => (<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" /></svg>),
+  Hourglass: () => (<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 4h16v4l-6 6 6 6v4H4v-4l6-6-6-6V4z" /></svg>),
+  CheckCircle: () => (<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>),
+  TriangleDown: ({ className }: { className?: string }) => (<svg viewBox="0 0 24 24" fill="currentColor" className={`w-3.5 h-3.5 pointer-events-none ${className || ""}`}><path d="M7 10l5 5 5-5z"/></svg>),
+};
+
+// ── Portal Helper ─────────────────────────────────────────────────────────────
+function ClientPortal({ children }: { children: React.ReactNode }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
+  return createPortal(children, document.body);
+}
+
+// ── Synced User Data ──────────────────────────────────────────────────────────
+const SHARED_USERS = Array.from({ length: 35 }, (_, i) => {
+  const status = i % 4 === 0 ? "Inactive" : "Active";
+  return {
+    id: i + 1,
+    email: i === 1 ? "exampleeeeeeeeeeeeeeeeeeeeee@gmail.com" : `example${i}@gmail.com`,
+    firstName:  i % 2 === 0 ? "Mark Luis" : "Juan",
+    lastName:   i % 3 === 0 ? "Bacuño" : "Dela Cruz",
+    barangay:   i % 2 === 0 ? "Muzon Proper" : "Fatima II",
+    status:     status,
+    lastActive: status === "Active" ? "Active" : `${(i % 5) + 1} Day Ago`,
+  };
+});
+
+// ── Mock Feedback Data ────────────────────────────────────────────────────────
+const INITIAL_FEEDBACK = Array.from({ length: 22 }, (_, i) => ({
+  id: 100 + i,
+  email: SHARED_USERS[i % SHARED_USERS.length].email,
+  type: ["Bug Report", "Suggestion", "Complaint", "Complement"][i % 4],
+  message: `This is a sample message detailing the feedback for entry #${i + 1}. We encountered an issue with the map...`,
+  date: `03/${(i % 9) + 10}/2026`,
+  status: i % 3 === 0 ? "Acknowledged" : "Pending",
+  reply: i % 3 === 0 ? "Thank you for letting us know! We have resolved this." : null
+}));
+
+const filterTypes = ["All", "Bug Report", "Suggestion", "Complaint", "Complement"];
+const ITEMS_PER_PAGE = 7;
+type ColType = 'text' | 'date' | 'status' | 'none';
+
+const HEADERS = [
+  { l: "Email Address", k: "email", t: "text" as ColType },
+  { l: "Name", k: "name", t: "text" as ColType },
+  { l: "Barangay", k: "barangay", t: "text" as ColType },
+  { l: "Type", k: "type", t: "none" as ColType }, 
+  { l: "Date", k: "date", t: "date" as ColType },
+  { l: "Status", k: "status", t: "status" as ColType },
+  { l: "Action", k: "action", t: "none" as ColType }
+];
+
+// ── Inner Page Component ──────────────────────────────────────────────────────
+function FeedbackContent() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+
+  const [activeCard, setActiveCard] = useState<0 | 1 | 2>(0);
+  const [activeType, setActiveType] = useState("All");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  
+  const [feedbacks, setFeedbacks] = useState(INITIAL_FEEDBACK);
+  
+  // Modals state
+  const [viewModal, setViewModal] = useState<{ isOpen: boolean, feedback: any }>({ isOpen: false, feedback: null });
+  const [replyModal, setReplyModal] = useState<{ isOpen: boolean, feedback: any }>({ isOpen: false, feedback: null });
+  const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean, feedback: any }>({ isOpen: false, feedback: null });
+  
+  // Feedback specific loading/success states
+  const [isLoadingOpen, setIsLoadingOpen] = useState(false);
+  const [isSuccessOpen, setIsSuccessOpen] = useState(false);
+  const [isDeleteLoadingOpen, setIsDeleteLoadingOpen] = useState(false);
+  const [isDeleteSuccessOpen, setIsDeleteSuccessOpen] = useState(false);
+
+  // Sorting state
+  const [sortConfig, setSortConfig] = useState<{ key: string, direction: 'asc' | 'desc' }>({ key: 'date', direction: 'desc' });
+  const [activeSortMenu, setActiveSortMenu] = useState<{ key: string, top: number, left: number } | null>(null);
+
+  // Scroll detection state
+  const [isScrolling, setIsScrolling] = useState(true);
+
+  // UseEffect for global scroll tracking
+  useEffect(() => {
+    let scrollTimeout: NodeJS.Timeout;
+
+    const handleScroll = () => {
+      setIsScrolling(true);
+      clearTimeout(scrollTimeout);
+      
+      scrollTimeout = setTimeout(() => {
+        setIsScrolling(false);
+      }, 2000);
+    };
+
+    window.addEventListener("scroll", handleScroll, true);
+
+    scrollTimeout = setTimeout(() => {
+      setIsScrolling(false);
+    }, 2000);
+
+    return () => {
+      window.removeEventListener("scroll", handleScroll, true);
+      clearTimeout(scrollTimeout);
+    };
+  }, []);
+
+  const getFullData = () => {
+    return feedbacks.map(fb => {
+      const user = SHARED_USERS.find(u => u.email === fb.email) || { firstName: "Unknown", lastName: "User", barangay: "Unknown" };
+      return { ...fb, name: `${user.firstName} ${user.lastName}`, barangay: user.barangay };
+    });
+  };
+
+  // ✨ FIX: Check URL parameters on mount to pop up the Reply Modal automatically
+  useEffect(() => {
+    const replyId = searchParams.get("replyId");
+    if (replyId) {
+      const id = parseInt(replyId, 10);
+      const targetFeedback = getFullData().find(f => f.id === id && f.status === "Pending");
+      
+      if (targetFeedback) {
+        setActiveCard(1); // Force switch to Pending tab
+        setReplyModal({ isOpen: true, feedback: targetFeedback });
+        
+        // Remove the query param so it doesn't re-trigger on refresh
+        router.replace("/feedback");
+      }
+    }
+  }, [searchParams, router]);
+
+  useEffect(() => { setCurrentPage(1); }, [searchQuery, activeCard, activeType]);
+
+  // Handle Reply Workflow
+  const handleReplySubmit = (id: number, replyText: string) => {
+    setReplyModal({ isOpen: false, feedback: null });
+    setIsLoadingOpen(true);
+    
+    setTimeout(() => {
+      setIsLoadingOpen(false);
+      setFeedbacks(prev => prev.map(fb => fb.id === id ? { ...fb, status: "Acknowledged", reply: replyText } : fb));
+      setIsSuccessOpen(true);
+    }, 1500);
+  };
+
+  // Handle Delete Workflow
+  const handleDeleteSubmit = () => {
+    const targetFeedback = deleteModal.feedback;
+    setDeleteModal({ isOpen: false, feedback: null });
+    
+    setIsDeleteLoadingOpen(true);
+
+    setTimeout(() => {
+      setIsDeleteLoadingOpen(false);
+      if (targetFeedback) {
+        setFeedbacks(prev => prev.filter(fb => fb.id !== targetFeedback.id));
+      }
+      setIsDeleteSuccessOpen(true);
+    }, 1500);
+  };
+
+  const applySort = (data: any[]) => {
+    return [...data].sort((a, b) => {
+      let valA = a[sortConfig.key];
+      let valB = b[sortConfig.key];
+
+      if (sortConfig.key === 'date') {
+         valA = new Date(valA || 0).getTime();
+         valB = new Date(valB || 0).getTime();
+         return sortConfig.direction === 'asc' ? valA - valB : valB - valA;
+      } else if (sortConfig.key === 'status') {
+         const wA = valA === 'Acknowledged' ? 2 : 1;
+         const wB = valB === 'Acknowledged' ? 2 : 1;
+         return sortConfig.direction === 'asc' ? wA - wB : wB - wA;
+      } else {
+         valA = (valA || "").toString().toLowerCase();
+         valB = (valB || "").toString().toLowerCase();
+         if (valA < valB) return sortConfig.direction === 'asc' ? -1 : 1;
+         if (valA > valB) return sortConfig.direction === 'asc' ? 1 : -1;
+         return 0;
+      }
+    });
+  };
+
+  let processedData = getFullData();
+
+  if (activeCard === 1) processedData = processedData.filter(f => f.status === "Pending");
+  if (activeCard === 2) processedData = processedData.filter(f => f.status === "Acknowledged");
+  if (activeType !== "All") processedData = processedData.filter(f => f.type === activeType);
+  
+  if (searchQuery) {
+    const sq = searchQuery.toLowerCase();
+    processedData = processedData.filter(f => 
+      f.name.toLowerCase().includes(sq) || 
+      f.email.toLowerCase().includes(sq) || 
+      f.barangay.toLowerCase().includes(sq)
+    );
+  }
+
+  processedData = applySort(processedData);
+
+  const totalPages = Math.ceil(processedData.length / ITEMS_PER_PAGE);
+  const paginatedData = processedData.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
+
+  const countTotal = feedbacks.length;
+  const countPending = feedbacks.filter(f => f.status === "Pending").length;
+  const countAcknowledged = feedbacks.filter(f => f.status === "Acknowledged").length;
+
+  const renderHeaderCell = (label: string, key: string, type: ColType) => {
+    if (type === 'none') {
+      return <th key={key} className="px-5 py-3 text-[11px] font-bold text-gray-800 text-center whitespace-nowrap">{label}</th>;
+    }
+    
+    const isOpen = activeSortMenu?.key === key;
+    const isActiveSort = sortConfig.key === key;
+
+    return (
+      <th 
+        key={key} 
+        className="px-5 py-3 text-[11px] font-bold text-gray-800 whitespace-nowrap cursor-pointer group select-none hover:bg-black/5 transition-colors" 
+        onClick={(e) => { 
+          e.stopPropagation(); 
+          if (isOpen) setActiveSortMenu(null);
+          else {
+            const rect = e.currentTarget.getBoundingClientRect();
+            setActiveSortMenu({ key, top: rect.bottom + 4, left: rect.left });
+          }
+        }}
+      >
+        <div className="flex items-center gap-1.5 justify-center sm:justify-start">
+          {label}
+          <Icons.TriangleDown className={`transition-transform duration-200 ${isActiveSort ? 'text-[#c83b4c] opacity-100' : 'text-gray-400 opacity-0 group-hover:opacity-100'} ${sortConfig.direction === 'asc' && isActiveSort && type !== 'date' ? 'rotate-180' : ''}`} />
+        </div>
+      </th>
+    );
+  };
+
+  return (
+    <div className="flex-1 flex flex-col gap-6 h-full overflow-y-auto pr-2 custom-scrollbar relative">
+      
+      {/* ── Dynamic Scrollbar Styles ── */}
+      <style dangerouslySetInnerHTML={{ __html: `
+        .custom-scrollbar::-webkit-scrollbar, .table-scrollbar::-webkit-scrollbar { 
+          width: 5px; 
+          height: 6px; 
+        }
+        .custom-scrollbar::-webkit-scrollbar-track, .table-scrollbar::-webkit-scrollbar-track { 
+          background: transparent; 
+        }
+
+        /* 1. VERTICAL scrollbars hide after inactivity */
+        .custom-scrollbar::-webkit-scrollbar-thumb:vertical, 
+        .table-scrollbar::-webkit-scrollbar-thumb:vertical { 
+          background-color: ${isScrolling ? '#cbd5e1' : 'transparent'}; 
+          border-radius: 10px; 
+        }
+
+        /* 2. HORIZONTAL scrollbars ALWAYS stay visible */
+        .custom-scrollbar::-webkit-scrollbar-thumb:horizontal, 
+        .table-scrollbar::-webkit-scrollbar-thumb:horizontal { 
+          background-color: #cbd5e1; 
+          border-radius: 10px; 
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-button, .table-scrollbar::-webkit-scrollbar-button { 
+          display: none; 
+        }
+      `}} />
+
+      {/* Dynamic Modals */}
+      <FullFeedback isOpen={viewModal.isOpen} onClose={() => setViewModal({ isOpen: false, feedback: null })} feedback={viewModal.feedback} />
+      
+      <ReplyFeedback isOpen={replyModal.isOpen} onClose={() => setReplyModal({ isOpen: false, feedback: null })} feedback={replyModal.feedback} onSubmit={handleReplySubmit} />
+      <Loading isOpen={isLoadingOpen} />
+      <ReplyFeedbackSuccess isOpen={isSuccessOpen} onClose={() => setIsSuccessOpen(false)} />
+      
+      <DeleteFeedback isOpen={deleteModal.isOpen} onClose={() => setDeleteModal({ isOpen: false, feedback: null })} onConfirm={handleDeleteSubmit} feedback={deleteModal.feedback} />
+      <LoadingDeleteFeedback isOpen={isDeleteLoadingOpen} />
+      <DeleteFeedbackSuccess isOpen={isDeleteSuccessOpen} onClose={() => setIsDeleteSuccessOpen(false)} />
+
+      {/* Sort Menu Portal */}
+      {activeSortMenu && (
+        <ClientPortal>
+          <div className="fixed inset-0 z-[100] cursor-default" onMouseDown={(e) => { e.stopPropagation(); setActiveSortMenu(null); }} />
+          <div className="fixed z-[110] bg-white rounded-lg shadow-xl border border-gray-200 py-1.5 flex flex-col animate-in fade-in zoom-in-95 duration-150 cursor-default min-w-[140px]" style={{ top: activeSortMenu.top, left: activeSortMenu.left }}>
+            {HEADERS.find(h => h.k === activeSortMenu.key)?.t === 'text' && (
+              <>
+                <button onClick={(e) => { e.stopPropagation(); setSortConfig({ key: activeSortMenu.key, direction: 'asc' }); setActiveSortMenu(null); }} className="text-left px-4 py-2.5 text-[11px] font-bold text-gray-700 hover:bg-gray-50">A - Z</button>
+                <button onClick={(e) => { e.stopPropagation(); setSortConfig({ key: activeSortMenu.key, direction: 'desc' }); setActiveSortMenu(null); }} className="text-left px-4 py-2.5 text-[11px] font-bold text-gray-700 hover:bg-gray-50">Z - A</button>
+              </>
+            )}
+            {HEADERS.find(h => h.k === activeSortMenu.key)?.t === 'date' && (
+              <>
+                <button onClick={(e) => { e.stopPropagation(); setSortConfig({ key: activeSortMenu.key, direction: 'desc' }); setActiveSortMenu(null); }} className="text-left px-4 py-2.5 text-[11px] font-bold text-gray-700 hover:bg-gray-50">Newest - Oldest</button>
+                <button onClick={(e) => { e.stopPropagation(); setSortConfig({ key: activeSortMenu.key, direction: 'asc' }); setActiveSortMenu(null); }} className="text-left px-4 py-2.5 text-[11px] font-bold text-gray-700 hover:bg-gray-50">Oldest - Newest</button>
+              </>
+            )}
+            {HEADERS.find(h => h.k === activeSortMenu.key)?.t === 'status' && (
+              <>
+                <button onClick={(e) => { e.stopPropagation(); setSortConfig({ key: activeSortMenu.key, direction: 'asc' }); setActiveSortMenu(null); }} className="text-left px-4 py-2.5 text-[11px] font-bold text-gray-700 hover:bg-gray-50">Pending - Acknowledged</button>
+                <button onClick={(e) => { e.stopPropagation(); setSortConfig({ key: activeSortMenu.key, direction: 'desc' }); setActiveSortMenu(null); }} className="text-left px-4 py-2.5 text-[11px] font-bold text-gray-700 hover:bg-gray-50">Acknowledged - Pending</button>
+              </>
+            )}
+          </div>
+        </ClientPortal>
+      )}
+
+      {/* Search Bar */}
+      <div className="relative w-full flex-shrink-0">
+        <span className="absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"><Icons.Search /></span>
+        <input 
+          type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search Feedback by name, email, or barangay" 
+          className="w-full pl-11 pr-4 py-3.5 text-sm border border-gray-100 rounded-2xl focus:outline-none focus:border-[#c83b4c] focus:ring-1 focus:ring-[#c83b4c] bg-white shadow-sm transition-all" 
+        />
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-shrink-0">
+        <button onClick={() => { setActiveCard(0); setCurrentPage(1); }} className={`text-left rounded-2xl border transition-all p-5 shadow-sm border-l-8 ${activeCard === 0 ? "bg-[#fdf2f2] border-l-[#c83b4c] border-gray-100" : "bg-white border-l-[#c83b4c] border-gray-100 hover:bg-gray-50"}`}>
+          <div className="text-[#c83b4c] mb-2"><Icons.Menu /></div>
+          <h2 className="text-2xl font-bold text-[#c83b4c]">{countTotal}</h2>
+          <p className={`text-sm font-semibold mt-1 ${activeCard === 0 ? "text-[#c83b4c]" : "text-gray-500"}`}>Total Feedback</p>
+        </button>
+        <button onClick={() => { setActiveCard(1); setCurrentPage(1); }} className={`text-left rounded-2xl border transition-all p-5 shadow-sm border-l-8 ${activeCard === 1 ? "bg-[#fffbeb] border-l-[#f59e0b] border-gray-100" : "bg-white border-l-[#f59e0b] border-gray-100 hover:bg-gray-50"}`}>
+          <div className="text-[#f59e0b] mb-2"><Icons.Hourglass /></div>
+          <h2 className="text-2xl font-bold text-[#f59e0b]">{countPending}</h2>
+          <p className={`text-sm font-semibold mt-1 ${activeCard === 1 ? "text-[#f59e0b]" : "text-gray-500"}`}>Pending Review</p>
+        </button>
+        <button onClick={() => { setActiveCard(2); setCurrentPage(1); }} className={`text-left rounded-2xl border transition-all p-5 shadow-sm border-l-8 ${activeCard === 2 ? "bg-[#f0fdf4] border-l-[#22c55e] border-gray-100" : "bg-white border-l-[#22c55e] border-gray-100 hover:bg-gray-50"}`}>
+          <div className="text-[#22c55e] mb-2"><Icons.CheckCircle /></div>
+          <h2 className="text-2xl font-bold text-[#22c55e]">{countAcknowledged}</h2>
+          <p className={`text-sm font-semibold mt-1 ${activeCard === 2 ? "text-[#22c55e]" : "text-gray-500"}`}>Acknowledged</p>
+        </button>
+      </div>
+
+      {/* Main Table Area */}
+      <div className="flex flex-col flex-1 overflow-visible min-h-[400px]">
+        
+        {/* Type Filter Capsules */}
+        <div className="flex items-center gap-2 mb-4 flex-shrink-0 flex-wrap">
+          <span className="text-xs font-bold text-gray-500 mr-2 uppercase tracking-wider">Filter Type:</span>
+          {filterTypes.map((type, i) => (
+            <button
+              key={i} onClick={() => setActiveType(type)}
+              className={`px-4 py-1.5 rounded-full text-[11px] font-bold transition-colors ${activeType === type ? "bg-[#c83b4c] text-white border border-[#c83b4c] shadow-sm" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}
+            >
+              {type}
+            </button>
+          ))}
+        </div>
+
+        {/* Table Container (Overflow-x but NO overflow-y to fit precisely 7 rows) */}
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm flex flex-col w-full">
+          <div className="overflow-x-auto w-full custom-scrollbar table-scrollbar">
+            <table className="w-full text-left border-collapse min-w-[1000px]">
+              <thead className="bg-[#f8c8cb]">
+                <tr>{HEADERS.map(h => renderHeaderCell(h.l, h.k, h.t))}</tr>
+              </thead>
+              <tbody>
+                {paginatedData.length === 0 ? (
+                  <tr><td colSpan={7} className="px-6 py-12 text-center text-sm font-medium text-gray-500 bg-gray-50">No feedback record found</td></tr>
+                ) : (
+                  paginatedData.map((row, idx) => (
+                    <tr key={row.id} className={`border-b border-gray-100 transition-colors hover:bg-gray-50 ${idx % 2 === 0 ? "bg-white" : "bg-gray-50/50"}`}>
+                      <td className="px-5 py-4 text-[11px] font-medium text-gray-600">{row.email}</td>
+                      <td className="px-5 py-4 text-[11px] font-medium text-gray-600">{row.name}</td>
+                      <td className="px-5 py-4 text-[11px] font-medium text-gray-600">{row.barangay}</td>
+                      <td className="px-5 py-4 text-[11px] font-bold text-gray-600">
+                        <span className="bg-gray-100 px-2 py-1 rounded-md border border-gray-200">{row.type}</span>
+                      </td>
+                      <td className="px-5 py-4 text-[11px] font-medium text-gray-600">{row.date}</td>
+                      <td className="px-5 py-4 whitespace-nowrap">
+                        <span className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider border ${row.status === 'Acknowledged' ? 'bg-green-100 text-green-700 border-green-200' : 'bg-yellow-100 text-yellow-700 border-yellow-200'}`}>
+                          {row.status}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4 text-center">
+                        <div className="flex justify-center gap-2">
+                          <button onClick={() => setViewModal({ isOpen: true, feedback: row })} className="px-4 py-1.5 border border-gray-300 text-gray-600 font-bold rounded-full hover:bg-gray-100 text-[10px] transition-colors">
+                            View
+                          </button>
+                          
+                          {/* Conditional Actions */}
+                          {row.status === "Pending" && (
+                            <button onClick={() => setReplyModal({ isOpen: true, feedback: row })} className="px-4 py-1.5 border border-[#c83b4c] bg-[#c83b4c] text-white font-bold rounded-full hover:bg-red-700 text-[10px] transition-colors shadow-sm">
+                              Reply
+                            </button>
+                          )}
+                          {row.status === "Acknowledged" && (
+                            <button onClick={() => setDeleteModal({ isOpen: true, feedback: row })} className="px-4 py-1.5 border border-red-500 text-red-500 font-bold rounded-full hover:bg-red-50 text-[10px] transition-colors">
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {totalPages > 0 && (
+            <div className="flex items-center justify-center gap-2 px-6 py-4 flex-shrink-0 border-t border-gray-50 bg-white rounded-b-2xl mt-auto">
+              <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="text-[11px] font-bold text-[#c83b4c] disabled:opacity-40 transition-opacity">&larr; Previous</button>
+              <div className="flex gap-1 mx-2">
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                  <button key={page} onClick={() => setCurrentPage(page)} className={`w-6 h-6 rounded text-[11px] font-bold transition-colors ${page === currentPage ? "bg-[#c83b4c] text-white shadow-sm" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>{page}</button>
+                ))}
+              </div>
+              <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} className="text-[11px] font-bold text-[#c83b4c] disabled:opacity-40 transition-opacity">Next &rarr;</button>
+              
+              {(sortConfig.key !== 'date' || sortConfig.direction !== 'desc') && (
+                <button onClick={() => setSortConfig({ key: 'date', direction: 'desc' })} className="text-[11px] font-bold text-[#c83b4c] ml-4 hover:underline">Restore Default</button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ✨ Wrapper using Suspense (Required for Next.js App Router when using useSearchParams)
+export default function UserFeedbackPageWrapper() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-gray-500 text-sm font-bold">Loading...</div>}>
+      <FeedbackContent />
+    </Suspense>
+  );
+}

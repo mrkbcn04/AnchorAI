@@ -1,0 +1,7 @@
+{
+  "expo": {
+    "name": "AnchorAI-admin",
+    "slug": "anchorai-admin",
+    "platforms": ["ios", "android", "web"]
+  }
+}

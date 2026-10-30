@@ -1,0 +1,564 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import SaveAsDraftNotice from "../../components/SaveAsDraftNotice";
+import SendAdvisoryNotice from "../../components/SendAdvisoryNotice";
+import AppMaintainanceWarning from "../../components/AppMaintainanceWarning";
+import LoadingSystemAdvisory from "../../components/LoadingSystemAdvisory";
+import SystemAdvisoryConfirm from "../../components/SystemAdvisoryConfirm";
+import AppMaintainanceDone from "../../components/AppMaintainanceDone";
+import AdvisoryDeleteWarning from "../../components/AdvisoryDeleteWarning";
+
+// ── Icons ─────────────────────────────────────────────────────────────────────
+const Icons = {
+  Search: () => (<svg viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 text-gray-400"><path fillRule="evenodd" d="M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 8a6 6 0 1 1 10.89 3.476l4.817 4.817a1 1 0 0 1-1.414 1.414l-4.816-4.816A6 6 0 0 1 2 8z" clipRule="evenodd" /></svg>),
+  PencilEdit: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>),
+  FilterMenu: () => (<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h10M4 18h6" /></svg>),
+  Flag: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-12 h-12 text-gray-300"><path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg>),
+  X: () => (<svg viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 text-gray-400 hover:text-gray-600 cursor-pointer"><path fillRule="evenodd" d="M4.293 4.293a1 1 0 0 1 1.414 0L10 8.586l4.293-4.293a1 1 0 1 1 1.414 1.414L11.414 10l4.293 4.293a1 1 0 0 1-1.414-1.414L10 11.414l-4.293 4.293a1 1 0 0 1-1.414-1.414L8.586 10 4.293 5.707a1 1 0 0 1 0-1.414z" clipRule="evenodd" /></svg>),
+  ReturnCurve: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5 text-gray-600 hover:text-black cursor-pointer"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v.5" /></svg>),
+  ChevronLeft: () => (<svg viewBox="0 0 20 20" fill="currentColor" className="w-6 h-6 text-gray-600 hover:text-black"><path fillRule="evenodd" d="M12.707 5.293a1 1 0 0 1 0 1.414L9.414 10l3.293 3.293a1 1 0 0 1-1.414 1.414l-4-4a1 1 0 0 1 0-1.414l4-4a1 1 0 0 1 1.414 0z" clipRule="evenodd" /></svg>),
+  Trash: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>),
+  SaveDisk: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>),
+  SendPlane: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>),
+};
+
+// ── Mock Data ─────────────────────────────────────────────────────────────────
+const filters = ["All", "Update", "Maintenance", "General", "Drafts"];
+
+const initialAdvisories = [
+  {
+    id: 1,
+    title: "Update Advisory: App Version 2.0",
+    date: "01/14/2026",
+    category: "Update",
+    snippet: "We are rolling out version 2.0 of the application which includes various bug fixes and UI enhancements...",
+    body: "We are rolling out version 2.0 of the application which includes various bug fixes and UI enhancements.\n\nPlease ensure your users refresh the app to get the latest features. If you experience any issues, contact support.",
+    status: "Sent"
+  },
+  {
+    id: 2,
+    title: "Maintenance Advisory: Server Downtime",
+    date: "01/10/2026",
+    category: "Maintenance",
+    snippet: "The servers will be down for scheduled maintenance from 2 AM to 4 AM...",
+    body: "The servers will be down for scheduled maintenance from 2 AM to 4 AM on Sunday.\n\nServices will be completely inaccessible during this time. Please inform the constituents accordingly.",
+    status: "Draft"
+  },
+];
+
+// ── Main Page Component ───────────────────────────────────────────────────────
+export default function AdvisoryPage() {
+  const [advisories, setAdvisories] = useState(initialAdvisories);
+  const [activeFilter, setActiveFilter] = useState("All");
+  const [selectedAdvisoryId, setSelectedAdvisoryId] = useState<number | null>(null);
+
+  // Compose/Edit States
+  const [isComposing, setIsComposing] = useState(false);
+  const [editingAdvisoryId, setEditingAdvisoryId] = useState<number | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
+  const [isAppActive, setIsAppActive] = useState(true);
+
+  // General Modals
+  const [isDraftModalOpen, setIsDraftModalOpen] = useState(false);
+  const [isSendModalOpen, setIsSendModalOpen] = useState(false);
+  const [isDeleteWarningOpen, setIsDeleteWarningOpen] = useState(false);
+
+  // Maintenance Workflow Modals
+  const [isMaintenanceWarningOpen, setIsMaintenanceWarningOpen] = useState(false);
+  const [isSystemLoadingOpen, setIsSystemLoadingOpen] = useState(false);
+  const [isSystemConfirmOpen, setIsSystemConfirmOpen] = useState(false);
+  const [isMaintenanceDoneOpen, setIsMaintenanceDoneOpen] = useState(false);
+
+  // Compose Form Fields
+  const [composeCategory, setComposeCategory] = useState("General");
+  const [composeSubject, setComposeSubject] = useState("");
+  const [composeBody, setComposeBody] = useState("");
+
+  // Scroll detection state
+  const [isScrolling, setIsScrolling] = useState(true);
+
+  // UseEffect for global scroll tracking
+  useEffect(() => {
+    let scrollTimeout: NodeJS.Timeout;
+
+    const handleScroll = () => {
+      setIsScrolling(true);
+      clearTimeout(scrollTimeout);
+      
+      // Changed to 3000ms (3 seconds)
+      scrollTimeout = setTimeout(() => {
+        setIsScrolling(false);
+      }, 3000);
+    };
+
+    window.addEventListener("scroll", handleScroll, true);
+
+    // Changed to 3000ms (3 seconds)
+    scrollTimeout = setTimeout(() => {
+      setIsScrolling(false);
+    }, 3000);
+
+    return () => {
+      window.removeEventListener("scroll", handleScroll, true);
+      clearTimeout(scrollTimeout);
+    };
+  }, []);
+
+  // Derived state
+  const selectedAdvisory = advisories.find(a => a.id === selectedAdvisoryId);
+  const showMobileList = !isComposing && !selectedAdvisory;
+
+  // Filter & Sort Logic
+  const filteredAdvisories = advisories.filter(a => {
+    const sq = searchQuery.toLowerCase();
+    const matchesSearch = a.category.toLowerCase().includes(sq);
+
+    const matchesFilter = 
+      activeFilter === "All" ? a.status !== "Draft" :
+      activeFilter === "Drafts" ? a.status === "Draft" :
+      (a.category === activeFilter && a.status !== "Draft");
+
+    return matchesSearch && matchesFilter;
+  }).sort((a, b) => {
+    const dateA = new Date(a.date).getTime();
+    const dateB = new Date(b.date).getTime();
+    return sortOrder === "desc" ? dateB - dateA : dateA - dateB;
+  });
+
+  // Handlers
+  const handleCompose = () => {
+    setIsComposing(true);
+    setSelectedAdvisoryId(null);
+    setEditingAdvisoryId(null);
+    setComposeCategory("General");
+    setComposeSubject("");
+    setComposeBody("");
+  };
+
+  const handleEdit = () => {
+    if (!selectedAdvisory) return;
+    setComposeCategory(selectedAdvisory.category);
+    setComposeSubject(selectedAdvisory.title);
+    setComposeBody(selectedAdvisory.body);
+    setEditingAdvisoryId(selectedAdvisory.id);
+    setIsComposing(true);
+  };
+
+  const handleSelect = (id: number) => {
+    setSelectedAdvisoryId(id);
+    setIsComposing(false);
+  };
+
+  const handleBack = () => {
+    setIsComposing(false);
+    setSelectedAdvisoryId(null);
+    setEditingAdvisoryId(null);
+  };
+
+  // Triggers the modal instead of instantly deleting
+  const handleDeleteClick = () => {
+    setIsDeleteWarningOpen(true);
+  };
+
+  // Executes the actual deletion when confirmed
+  const confirmDelete = () => {
+    if (selectedAdvisoryId) {
+      setAdvisories(advisories.filter(a => a.id !== selectedAdvisoryId));
+      setSelectedAdvisoryId(null);
+    }
+    setIsDeleteWarningOpen(false);
+  };
+
+  const handleSaveDraft = () => {
+    if (!composeSubject) return;
+    const advisoryData = {
+      id: editingAdvisoryId || Date.now(),
+      title: composeSubject,
+      date: new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' }),
+      category: composeCategory,
+      snippet: composeBody.slice(0, 60) + "...",
+      body: composeBody,
+      status: "Draft"
+    };
+
+    if (editingAdvisoryId) {
+      setAdvisories(prev => prev.map(a => a.id === editingAdvisoryId ? advisoryData : a));
+    } else {
+      setAdvisories([advisoryData, ...advisories]);
+    }
+    
+    setIsDraftModalOpen(true);
+    handleBack();
+  };
+
+  const handleSendAdvisory = () => {
+    if (!composeSubject || !composeBody) return;
+    const advisoryData = {
+      id: editingAdvisoryId || Date.now(),
+      title: composeSubject,
+      date: new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' }),
+      category: composeCategory,
+      snippet: composeBody.slice(0, 60) + "...",
+      body: composeBody,
+      status: "Sent"
+    };
+
+    if (editingAdvisoryId) {
+      setAdvisories(prev => prev.map(a => a.id === editingAdvisoryId ? advisoryData : a));
+    } else {
+      setAdvisories([advisoryData, ...advisories]);
+    }
+
+    setIsSendModalOpen(true);
+    handleBack();
+  };
+
+  const handleAppStatusToggle = () => {
+    if (isAppActive) {
+      setIsMaintenanceWarningOpen(true);
+    } else {
+      setIsMaintenanceDoneOpen(true);
+    }
+  };
+
+  const handleMaintenanceConfirm = (subject: string, category: string, body: string) => {
+    setIsMaintenanceWarningOpen(false);
+    setIsSystemLoadingOpen(true);
+
+    setTimeout(() => {
+      setIsSystemLoadingOpen(false);
+      setIsAppActive(false);
+
+      const advisoryData = {
+        id: Date.now(),
+        title: subject,
+        date: new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' }),
+        category: category,
+        snippet: body.slice(0, 60) + "...",
+        body: body,
+        status: "Sent"
+      };
+
+      setAdvisories([advisoryData, ...advisories]);
+      setIsSystemConfirmOpen(true);
+    }, 1500);
+  };
+
+  const handleMaintenanceDoneConfirm = () => {
+    setIsMaintenanceDoneOpen(false);
+    setIsAppActive(true);
+  };
+
+return (
+    <div className="flex-1 flex flex-col gap-4 sm:gap-6 w-full max-w-full relative pb-8">
+      
+      {/* ── Dynamic Scrollbar Styles ── */}
+      <style dangerouslySetInnerHTML={{ __html: `
+        /* Applies to global scrollbars and custom-scrollbar class */
+        ::-webkit-scrollbar, .custom-scrollbar::-webkit-scrollbar, .table-scrollbar::-webkit-scrollbar {
+          width: 5px;
+          height: 5px;
+        }
+        ::-webkit-scrollbar-track, .custom-scrollbar::-webkit-scrollbar-track, .table-scrollbar::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        ::-webkit-scrollbar-thumb, .custom-scrollbar::-webkit-scrollbar-thumb, .table-scrollbar::-webkit-scrollbar-thumb {
+          /* Toggle color based on scroll state */
+          background-color: ${isScrolling ? '#d1d5db' : 'transparent'}; 
+          border-radius: 10px;
+          transition: background-color 0.3s ease;
+        }
+        ::-webkit-scrollbar-button, .custom-scrollbar::-webkit-scrollbar-button, .table-scrollbar::-webkit-scrollbar-button {
+          display: none;
+        }
+      `}} />
+
+      {/* General Modals */}
+      <SaveAsDraftNotice isOpen={isDraftModalOpen} onClose={() => setIsDraftModalOpen(false)} />
+      <SendAdvisoryNotice isOpen={isSendModalOpen} onClose={() => setIsSendModalOpen(false)} />
+      <AdvisoryDeleteWarning 
+        isOpen={isDeleteWarningOpen} 
+        onClose={() => setIsDeleteWarningOpen(false)} 
+        onConfirm={confirmDelete} 
+        advisoryTitle={selectedAdvisory?.title} 
+      />
+      
+      {/* Maintenance Workflow Modals */}
+      <AppMaintainanceWarning isOpen={isMaintenanceWarningOpen} onClose={() => setIsMaintenanceWarningOpen(false)} onConfirm={handleMaintenanceConfirm} />
+      <LoadingSystemAdvisory isOpen={isSystemLoadingOpen} />
+      <SystemAdvisoryConfirm isOpen={isSystemConfirmOpen} onClose={() => setIsSystemConfirmOpen(false)} />
+      <AppMaintainanceDone isOpen={isMaintenanceDoneOpen} onClose={() => setIsMaintenanceDoneOpen(false)} onConfirm={handleMaintenanceDoneConfirm} />
+
+      {/* ── Top Action Bar (Search + App Status) ── */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 w-full flex-shrink-0 pr-2 lg:pr-0">
+        <div className="relative flex-1 w-full max-w-full min-w-0">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none">
+            <Icons.Search />
+          </span>
+          <input 
+            type="text" 
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search Advisory by category" 
+            className="w-full pl-10 sm:pl-11 pr-4 py-3 sm:py-3.5 text-xs sm:text-sm border border-gray-100 rounded-2xl focus:outline-none focus:border-[#c83b4c] focus:ring-1 focus:ring-[#c83b4c] bg-white shadow-sm transition-all" 
+          />
+        </div>
+
+        {/* App Status Switch */}
+        <div className="flex items-center gap-3 bg-white px-4 sm:px-5 py-3 sm:py-3.5 rounded-2xl border border-gray-100 shadow-sm w-full sm:w-auto justify-between sm:justify-start flex-shrink-0">
+          <span className="text-xs sm:text-sm font-bold text-gray-700 whitespace-nowrap">App Status:</span>
+          <button 
+            onClick={handleAppStatusToggle}
+            className={`relative inline-flex h-5 sm:h-6 w-9 sm:w-11 items-center rounded-full transition-colors focus:outline-none ${isAppActive ? 'bg-green-500' : 'bg-gray-300'}`}
+          >
+            <span className={`inline-block h-3.5 sm:h-4 w-3.5 sm:w-4 transform rounded-full bg-white transition-transform ${isAppActive ? 'translate-x-5 sm:translate-x-6' : 'translate-x-1'}`} />
+          </button>
+          <span className={`text-[11px] sm:text-xs font-bold w-20 sm:w-24 text-right sm:text-left ${isAppActive ? 'text-green-500' : 'text-gray-500'}`}>
+            {isAppActive ? 'Active' : 'Maintenance'}
+          </span>
+        </div>
+      </div>
+
+      {/* ── Main Content Split View ── */}
+      <div className="flex flex-col xl:flex-row items-start gap-4 xl:gap-6 w-full max-w-full">
+        
+        {/* ── LEFT COLUMN: ADVISORY LIST (Responsive Stacking & Hiding) ── */}
+        <div className={`${showMobileList ? 'flex' : 'hidden lg:flex'} w-full xl:w-[450px] max-w-full bg-white rounded-2xl border border-gray-100 shadow-sm flex-col flex-shrink-0 overflow-hidden`}>
+          {/* Header & Compose Button */}
+          <div className="flex items-center justify-between p-4 sm:p-5 border-b border-gray-50 flex-shrink-0">
+            <h2 className="text-lg sm:text-xl font-bold text-gray-800">Advisories</h2>
+            <button 
+              onClick={handleCompose}
+              className="flex items-center gap-1 sm:gap-1.5 bg-[#c83b4c] text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-[10px] sm:text-[11px] font-bold shadow-sm hover:bg-red-700 transition-colors whitespace-nowrap"
+            >
+              <Icons.PencilEdit />
+              Compose
+            </button>
+          </div>
+
+          {/* Filters & Sort */}
+          <div className="flex items-start justify-between gap-2 px-4 sm:px-5 py-3 sm:py-4 border-b border-gray-50 flex-shrink-0 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 flex-1 pb-1">
+              {filters.map((filter) => (
+                <button
+                  key={filter}
+                  onClick={() => setActiveFilter(filter)}
+                  className={`px-3 py-1.5 rounded-full text-[10px] sm:text-[11px] font-bold transition-colors whitespace-nowrap flex-shrink-0 ${
+                    activeFilter === filter 
+                      ? "bg-[#c83b4c] text-white shadow-sm border border-[#c83b4c]" 
+                      : "bg-white text-gray-500 border border-gray-200 hover:bg-gray-50"
+                  }`}
+                >
+                  {filter}
+                </button>
+              ))}
+            </div>
+            <button 
+              onClick={() => setSortOrder(s => s === "desc" ? "asc" : "desc")} 
+              className="text-gray-400 hover:text-[#c83b4c] flex items-center gap-1 transition-colors px-3 py-1.5 rounded-full hover:bg-red-50 flex-shrink-0 border-l border-gray-100 mt-0.5"
+            >
+              <Icons.FilterMenu />
+              <span className="text-[9px] sm:text-[10px] font-bold whitespace-nowrap">{sortOrder === "desc" ? "Newest" : "Oldest"}</span>
+            </button>
+          </div>
+
+          {/* Scrollable List */}
+          <div className="flex flex-col min-w-0">
+            {filteredAdvisories.length === 0 ? (
+              <div className="p-8 text-center text-xs font-bold text-gray-400">No advisories found.</div>
+            ) : (
+              filteredAdvisories.map((advisory) => {
+                const isActive = selectedAdvisoryId === advisory.id;
+                return (
+                  <button
+                    key={advisory.id}
+                    onClick={() => handleSelect(advisory.id)}
+                    className={`flex flex-col text-left p-4 sm:p-5 border-b border-gray-50 transition-colors w-full min-w-0 ${
+                      isActive ? "bg-red-50/50 border-l-4 border-l-[#c83b4c]" : "bg-white hover:bg-gray-50 border-l-4 border-l-transparent"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between w-full mb-1 gap-2 min-w-0">
+                      <h3 className="text-xs sm:text-sm font-bold text-gray-800 line-clamp-1 pr-2 break-words leading-snug">{advisory.title}</h3>
+                      <span className="text-[9px] sm:text-[10px] text-gray-400 flex-shrink-0 font-medium">{advisory.date}</span>
+                    </div>
+                    <p className="text-[10px] sm:text-[11px] text-gray-400 mb-3 line-clamp-2 leading-relaxed break-words w-full">{advisory.snippet}</p>
+                    
+                    {/* Pill Tags */}
+                    <div className="flex items-center justify-between w-full mt-auto gap-2 min-w-0">
+                      <div className="flex gap-1.5 flex-wrap items-center">
+                        <span className={`px-2 py-0.5 rounded-full text-[8px] sm:text-[9px] uppercase tracking-wider font-bold ${isActive ? "bg-[#c83b4c] text-white" : "bg-gray-100 text-gray-500"}`}>
+                          {advisory.category}
+                        </span>
+                      </div>
+                      {advisory.status === "Draft" && (
+                         <span className="px-2 py-0.5 rounded-full text-[8px] sm:text-[9px] uppercase tracking-wider font-bold border border-yellow-400 text-yellow-600 bg-yellow-50 flex-shrink-0">
+                           Draft
+                         </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* ── RIGHT COLUMN: DYNAMIC CONTENT ── */}
+        <div className={`${!showMobileList ? 'flex' : 'hidden lg:flex'} flex-1 w-full max-w-full flex-col bg-transparent`}>
+          {!isComposing && !selectedAdvisory && (
+            <div className="flex flex-col items-center justify-center h-full text-center p-6 text-gray-400 w-full min-w-0">
+              <Icons.Flag />
+              <p className="mt-4 text-xs sm:text-sm font-medium px-4">Select an advisory to view or click Compose to create one.</p>
+            </div>
+          )}
+
+          {/* STATE 2: VIEW ADVISORY */}
+          {!isComposing && selectedAdvisory && (
+            <div className="flex flex-col h-full animate-in fade-in slide-in-from-bottom-2 duration-300 w-full max-w-full min-w-0">
+              
+              {/* Top Action Bar */}
+              <div className="flex items-center justify-between mb-3 px-1 flex-shrink-0 w-full gap-2">
+                <button onClick={handleBack} className="lg:hidden flex-shrink-0"><Icons.ChevronLeft /></button>
+                <div className="flex gap-2 ml-auto">
+                  {/* Show Edit Button ONLY if the advisory is a draft */}
+                  {selectedAdvisory.status === "Draft" && (
+                    <button 
+                      onClick={handleEdit}
+                      className="flex items-center justify-center sm:justify-start gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 bg-white text-blue-500 border border-blue-200 text-[10px] sm:text-[11px] font-bold rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+                    >
+                      <Icons.PencilEdit /> <span className="hidden sm:inline">Edit</span>
+                    </button>
+                  )}
+                  
+                  {/* Triggers Modal instead of instantly deleting */}
+                  <button 
+                    onClick={handleDeleteClick}
+                    className="flex items-center justify-center sm:justify-start gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 bg-white text-red-500 border border-red-200 text-[10px] sm:text-[11px] font-bold rounded-full shadow-sm hover:bg-red-50 transition-colors"
+                  >
+                    <Icons.Trash /> <span className="hidden sm:inline">Delete</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* View Card */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm flex flex-col w-full min-w-0">
+                {/* Header Banner */}
+                <div className="bg-[#c83b4c] rounded-t-xl px-4 sm:px-6 py-5 sm:py-6 text-white flex-shrink-0 w-full">
+                  <h1 className="text-xl sm:text-2xl font-bold mb-3 sm:mb-4 leading-snug break-words">{selectedAdvisory.title}</h1>
+                  <div className="flex items-center gap-2 flex-wrap w-full">
+                    <span className="px-2.5 sm:px-3 py-1 bg-white text-[#c83b4c] rounded-full text-[10px] sm:text-[11px] font-bold shadow-sm flex-shrink-0">
+                      {selectedAdvisory.category}
+                    </span>
+                    {selectedAdvisory.status === "Draft" && (
+                      <span className="px-2.5 sm:px-3 py-1 bg-yellow-400 text-yellow-900 rounded-full text-[10px] sm:text-[11px] font-bold shadow-sm ml-auto flex-shrink-0">
+                        DRAFT
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Content Details */}
+                <div className="flex flex-col p-4 sm:p-6 w-full">
+                  <div className="flex flex-col flex-1 w-full min-w-0">
+                    <span className="font-bold text-gray-400 text-[10px] sm:text-[11px] tracking-wider uppercase mb-3 sm:mb-4">Body</span>
+                    <div className="text-xs sm:text-sm text-gray-700 whitespace-pre-wrap leading-relaxed break-words w-full">
+                      {selectedAdvisory.body}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STATE 3: COMPOSE / EDIT ADVISORY */}
+          {isComposing && (
+            <div className="flex flex-col h-full animate-in fade-in slide-in-from-bottom-2 duration-300 w-full max-w-full min-w-0">
+              
+              {/* Top Title Bar */}
+              <div className="flex items-center justify-between mb-3 px-1 flex-shrink-0 w-full gap-2">
+                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                   <button onClick={handleBack} className="lg:hidden flex-shrink-0"><Icons.ChevronLeft /></button>
+                   <h2 className="text-lg sm:text-xl font-bold text-gray-800 truncate">
+                     {editingAdvisoryId ? "Edit Draft" : "New Advisory"}
+                   </h2>
+                </div>
+                <button onClick={handleBack} className="hidden lg:flex text-gray-400 hover:text-gray-600"><Icons.X /></button>
+              </div>
+
+              {/* Compose Card */}
+              <div className="bg-white rounded-2xl rounded-t-xl border border-gray-100 shadow-sm flex flex-col w-full min-w-0">
+                {/* Header Banner */}
+                <div className="bg-[#c83b4c] rounded-t-xl px-4 sm:px-6 py-3 sm:py-4 text-white flex-shrink-0 w-full">
+                  <h1 className="text-lg sm:text-xl font-bold truncate">
+                    {editingAdvisoryId ? "Edit Advisory" : "Compose Advisory"}
+                  </h1>
+                </div>
+
+                {/* Form Fields */}
+                <div className="flex flex-col w-full">
+                  
+                  <div className="flex flex-col sm:flex-row sm:items-center px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 gap-1.5 sm:gap-4 w-full">
+                    <span className="w-full sm:w-24 font-bold text-gray-400 text-[10px] sm:text-[11px] tracking-wider uppercase flex-shrink-0">Category</span>
+                    <select 
+                      value={composeCategory}
+                      onChange={(e) => setComposeCategory(e.target.value)}
+                      className="flex-1 text-xs sm:text-sm font-bold text-gray-600 bg-transparent focus:outline-none cursor-pointer w-full"
+                    >
+                      <option value="General">General</option>
+                      <option value="Update">Update</option>
+                      <option value="Maintenance">Maintenance</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 gap-1.5 sm:gap-4 w-full">
+                    <span className="w-full sm:w-24 font-bold text-gray-400 text-[10px] sm:text-[11px] tracking-wider uppercase flex-shrink-0">Subject</span>
+                    <input 
+                      type="text" 
+                      value={composeSubject}
+                      onChange={(e) => setComposeSubject(e.target.value)}
+                      placeholder="Enter advisory subject" 
+                      className="flex-1 text-xs sm:text-sm font-bold text-gray-800 placeholder-gray-300 bg-transparent focus:outline-none w-full" 
+                    />
+                  </div>
+
+                  <div className="flex flex-col flex-1 p-4 sm:p-6 w-full min-w-0">
+                    <span className="font-bold text-gray-400 text-[10px] sm:text-[11px] tracking-wider uppercase mb-3 sm:mb-4 flex-shrink-0">Body</span>
+                    <textarea 
+                      value={composeBody}
+                      onChange={(e) => setComposeBody(e.target.value)}
+                      placeholder="Write your advisory message here..." 
+                      className="flex-1 min-h-[150px] w-full text-xs sm:text-sm text-gray-800 placeholder-gray-300 resize-none focus:outline-none custom-scrollbar leading-relaxed"
+                    />
+                  </div>
+                </div>
+
+                {/* Action Footer */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 p-4 sm:p-5 border-t border-gray-50 flex-shrink-0 bg-gray-50/50 w-full">
+                  <button 
+                    onClick={handleSaveDraft}
+                    disabled={!composeSubject}
+                    className="flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 sm:py-2.5 bg-white border border-gray-300 text-gray-700 text-[11px] font-bold rounded-full shadow-sm hover:bg-gray-50 disabled:opacity-50 transition-colors w-full sm:w-auto"
+                  >
+                    <Icons.SaveDisk /> {editingAdvisoryId ? "Update Draft" : "Save as Draft"}
+                  </button>
+                  <button 
+                    onClick={handleSendAdvisory}
+                    disabled={!composeSubject || !composeBody}
+                    className="flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 sm:py-2.5 bg-[#c83b4c] text-white text-[11px] font-bold rounded-full shadow-sm hover:bg-red-700 disabled:opacity-50 transition-colors w-full sm:w-auto"
+                  >
+                    <Icons.SendPlane /> Send Advisory
+                  </button>
+                </div>
+              </div>
+
+            </div>
+          )}
+
+        </div>
+      </div>
+    </div>
+  );
+}

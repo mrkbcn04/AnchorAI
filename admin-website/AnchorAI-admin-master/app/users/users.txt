@@ -1,0 +1,615 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
+import LoadingRestrict from "../../components/LoadingRestrict";
+import LoadingArchive from "../../components/LoadingArchive";
+import LoadingLiftRestriction from "../../components/LoadingLiftRestriction";
+import RestrictWarning from "../../components/RestrictWarning";
+import ArchivedWarning from "../../components/ArchivedWarning";
+import LiftRestrictWarning from "../../components/LiftRestrictWarning";
+
+// ── Icons ─────────────────────────────────────────────────────────────────────
+const Icons = {
+  Search: () => (<svg viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 text-gray-400"><path fillRule="evenodd" d="M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 8a6 6 0 1 1 10.89 3.476l4.817 4.817a1 1 0 0 1-1.414 1.414l-4.816-4.816A6 6 0 0 1 2 8z" clipRule="evenodd" /></svg>),
+  X: () => (<svg viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path fillRule="evenodd" d="M4.293 4.293a1 1 0 0 1 1.414 0L10 8.586l4.293-4.293a1 1 0 1 1 1.414 1.414L11.414 10l4.293 4.293a1 1 0 0 1-1.414-1.414L10 11.414l-4.293 4.293a1 1 0 0 1-1.414-1.414L8.586 10 4.293 5.707a1 1 0 0 1 0-1.414z" clipRule="evenodd" /></svg>),
+  Users: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 sm:w-6 sm:h-6"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" /></svg>),
+  PencilEdit: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 sm:w-6 sm:h-6"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>),
+  Expand: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 text-gray-500 hover:text-[#c83b4c] transition-colors"><path d="M10 21V19H6.41L18.41 7H15V5H21V11H19V7.41L7.41 19.41H10V21H5V16H7V18.59Z" /></svg>),
+  Restrict: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>),
+  Archive: () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>),
+  ArrowLeft: () => (<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M15 10H5M5 10L10 5M5 10L10 15"/></svg>),
+  AlertCircle: () => (<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} className="w-12 h-12 text-[#c83b4c] mx-auto mb-4"><path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>),
+  TriangleDown: ({ className }: { className?: string }) => (<svg viewBox="0 0 24 24" fill="currentColor" className={`w-3.5 h-3.5 pointer-events-none ${className || ""}`}><path d="M7 10l5 5 5-5z"/></svg>),
+  Dots: () => (<svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>),
+};
+
+function StatusBadge({ status }: { status: string }) {
+  let colorClasses = "bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600";
+  if (status === "Active") colorClasses = "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-700/50";
+  else if (status === "Inactive") colorClasses = "bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600";
+  else if (status === "Restricted") colorClasses = "bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400 dark:border-yellow-700/50";
+  else if (status === "Archived") colorClasses = "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400 dark:border-red-700/50";
+  return (
+    <span className={`px-2.5 py-1 rounded-full text-[9px] lg:text-[10px] font-bold uppercase tracking-wider inline-flex items-center justify-center border ${colorClasses}`}>
+      {status}
+    </span>
+  );
+}
+
+function ClientPortal({ children }: { children: React.ReactNode }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
+  return createPortal(children, document.body);
+}
+
+const BARANGAY_FILTERS_INIT = [
+  { name: "Bagong Buhay I", count: 111, checked: true }, { name: "Bagong Buhay II", count: 98, checked: false },
+  { name: "Bagong Buhay III", count: 45, checked: false }, { name: "Citrus", count: 111, checked: true },
+  { name: "Fatima I", count: 12, checked: true }, { name: "Fatima II", count: 5, checked: true },
+  { name: "Fatima III", count: 3, checked: true }, { name: "Fatima IV", count: 1, checked: false },
+  { name: "Fatima V", count: 43, checked: true },
+];
+
+const INITIAL_ALL_USERS = Array.from({ length: 35 }, (_, i) => {
+  const status = i % 4 === 0 ? "Inactive" : "Active";
+  return {
+    id: i + 1,
+    email: i === 1 ? "exampleeeeeeeeeeeeeeeeeeeeee@gmail.com" : `example${i}@gmail.com`,
+    firstName: i % 2 === 0 ? "Mark Luis" : "Juan", middleName: "Jotojot",
+    lastName: i % 3 === 0 ? "Bacuño" : "Dela Cruz",
+    birthdate: `0${(i % 9) + 1}/15/200${i % 9}`,
+    barangay: i % 2 === 0 ? "Muzon Proper" : "Fatima II",
+    status, lastActive: status === "Active" ? "Active" : `${(i % 5) + 1} Day Ago`,
+    createdAt: `0${(i % 9) + 1}/10/202${i % 4}`,
+  };
+});
+
+const INITIAL_RESTRICTED = Array.from({ length: 15 }, (_, i) => ({
+  id: 101 + i, email: `restricted${i}@gmail.com`, firstName: "Mark Luis", middleName: "Jotojot", lastName: "Bacuño", barangay: "Muzon Proper",
+  reason: i % 2 === 0 ? "Multiple warnings" : "Terms violation",
+  birthdate: "01/01/2000", status: "Restricted", lastActive: "Restricted", createdAt: "01/01/2023"
+}));
+
+const INITIAL_ARCHIVED = Array.from({ length: 12 }, (_, i) => ({
+  id: 201 + i, email: `archived${i}@gmail.com`, firstName: "John", middleName: "Doe", lastName: "Smith", barangay: "Citrus",
+  archivedOn: `01/1${i % 9}/2025`, birthdate: "01/01/2000", status: "Archived", lastActive: "Archived", createdAt: `01/1${i % 9}/2025`
+}));
+
+const ITEMS_PER_PAGE = 7;
+type ColType = 'text' | 'date' | 'status' | 'none';
+
+const HEADERS_ALL = [
+  { l: "Email Address", k: "email", t: "text" as ColType },
+  { l: "First Name", k: "firstName", t: "text" as ColType },
+  { l: "Middle Name", k: "middleName", t: "text" as ColType },
+  { l: "Last Name", k: "lastName", t: "text" as ColType },
+  { l: "Birthdate", k: "birthdate", t: "date" as ColType },
+  { l: "Barangay", k: "barangay", t: "text" as ColType },
+  { l: "Account Status", k: "status", t: "status" as ColType },
+  { l: "Last Active Session", k: "lastActive", t: "date" as ColType },
+  { l: "Created At", k: "createdAt", t: "date" as ColType },
+];
+const HEADERS_ACTIVE = [
+  { l: "Email Address", k: "email", t: "text" as ColType }, { l: "First Name", k: "firstName", t: "text" as ColType },
+  { l: "Middle Name", k: "middleName", t: "text" as ColType }, { l: "Last Name", k: "lastName", t: "text" as ColType },
+  { l: "Barangay", k: "barangay", t: "text" as ColType }, { l: "Created At", k: "createdAt", t: "date" as ColType },
+];
+const HEADERS_RESTRICTED = [
+  { l: "Email Address", k: "email", t: "text" as ColType }, { l: "First Name", k: "firstName", t: "text" as ColType },
+  { l: "Middle Name", k: "middleName", t: "text" as ColType }, { l: "Last Name", k: "lastName", t: "text" as ColType },
+  { l: "Barangay", k: "barangay", t: "text" as ColType }, { l: "Reason", k: "reason", t: "text" as ColType },
+  { l: "Action", k: "action", t: "none" as ColType }
+];
+const HEADERS_ARCHIVED = [
+  { l: "Email Address", k: "email", t: "text" as ColType }, { l: "First Name", k: "firstName", t: "text" as ColType },
+  { l: "Middle Name", k: "middleName", t: "text" as ColType }, { l: "Last Name", k: "lastName", t: "text" as ColType },
+  { l: "Barangay", k: "barangay", t: "text" as ColType }, { l: "Archived On", k: "archivedOn", t: "date" as ColType }
+];
+
+export default function UsersPage() {
+  const [view, setView] = useState<"all" | "manage" | "active">("all");
+  const [tab, setTab] = useState<"restricted" | "archived">("restricted");
+
+  const [allUsers, setAllUsers] = useState<any[]>(INITIAL_ALL_USERS);
+  const [restrictedUsers, setRestrictedUsers] = useState<any[]>(INITIAL_RESTRICTED);
+  const [archivedUsers, setArchivedUsers] = useState<any[]>(INITIAL_ARCHIVED);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [managePage, setManagePage] = useState(1);
+  const [filters, setFilters] = useState(BARANGAY_FILTERS_INIT);
+
+  const [actionMenuState, setActionMenuState] = useState<{ id: number, x: number, y: number, row: any } | null>(null);
+  const [hoveredRowId, setHoveredRowId] = useState<number | null>(null);
+  const [activeSortMenu, setActiveSortMenu] = useState<{ key: string, top: number, left: number } | null>(null);
+  const [sortConfig, setSortConfig] = useState<{ key: string, direction: 'asc' | 'desc' }>({ key: 'createdAt', direction: 'desc' });
+
+  const [isScrolling, setIsScrolling] = useState(true);
+  const [isRestricting, setIsRestricting] = useState(false);
+  const [isArchiving, setIsArchiving] = useState(false);
+  const [isLifting, setIsLifting] = useState(false);
+  const [modal, setModal] = useState<{ isOpen: boolean; type: 'restrict' | 'archive' | 'lift' | null; user: any | null }>({ isOpen: false, type: null, user: null });
+  const [portalNode, setPortalNode] = useState<HTMLElement | null>(null);
+
+  useEffect(() => setPortalNode(document.getElementById("filter-portal-slot")), []);
+
+  useEffect(() => {
+    let scrollTimeout: NodeJS.Timeout;
+    const handleScroll = () => {
+      setIsScrolling(true);
+      clearTimeout(scrollTimeout);
+      scrollTimeout = setTimeout(() => setIsScrolling(false), 2000);
+    };
+    window.addEventListener("scroll", handleScroll, true);
+    scrollTimeout = setTimeout(() => setIsScrolling(false), 2000);
+    return () => { window.removeEventListener("scroll", handleScroll, true); clearTimeout(scrollTimeout); };
+  }, []);
+
+  const closeModal = () => setModal({ isOpen: false, type: null, user: null });
+
+  const openModal = (type: 'restrict' | 'archive' | 'lift', user: any) => {
+    setModal({ isOpen: true, type, user });
+    setActionMenuState(null);
+  };
+
+  const handleConfirmAction = () => {
+    if (!modal.user || !modal.type) return;
+    if (modal.type === 'restrict') {
+      setModal(prev => ({ ...prev, isOpen: false }));
+      setIsRestricting(true);
+      setTimeout(() => {
+        setAllUsers(prev => prev.filter(u => u.id !== modal.user?.id));
+        setRestrictedUsers(prev => [{ ...modal.user, status: "Restricted", lastActive: "Restricted", reason: "Restricted by admin" }, ...prev]);
+        setIsRestricting(false);
+        setModal({ isOpen: false, type: null, user: null });
+      }, 2000);
+    } else if (modal.type === 'archive') {
+      setModal(prev => ({ ...prev, isOpen: false }));
+      setIsArchiving(true);
+      setTimeout(() => {
+        setAllUsers(prev => prev.filter(u => u.id !== modal.user?.id));
+        setRestrictedUsers(prev => prev.filter(u => u.id !== modal.user?.id));
+        setArchivedUsers(prev => [{ ...modal.user, status: "Archived", lastActive: "Archived", archivedOn: new Date().toLocaleDateString() }, ...prev]);
+        setIsArchiving(false);
+        setModal({ isOpen: false, type: null, user: null });
+      }, 2000);
+    } else if (modal.type === 'lift') {
+      setModal(prev => ({ ...prev, isOpen: false }));
+      setIsLifting(true);
+      setTimeout(() => {
+        setRestrictedUsers(prev => prev.filter(u => u.id !== modal.user.id));
+        setAllUsers(prev => [{ ...modal.user, status: "Active", lastActive: "Active" }, ...prev]);
+        setIsLifting(false);
+        setModal({ isOpen: false, type: null, user: null });
+      }, 2000);
+    }
+  };
+
+  const handleSortClick = (key: string, direction: 'asc' | 'desc') => {
+    setSortConfig({ key, direction });
+    setActiveSortMenu(null);
+    setCurrentPage(1);
+    setManagePage(1);
+  };
+
+  const applySort = (data: any[]) => {
+    return [...data].sort((a, b) => {
+      let valA = a[sortConfig.key], valB = b[sortConfig.key];
+      if (['createdAt', 'birthdate', 'archivedOn'].includes(sortConfig.key)) {
+        valA = new Date(valA || 0).getTime(); valB = new Date(valB || 0).getTime();
+        return sortConfig.direction === 'asc' ? valA - valB : valB - valA;
+      } else if (sortConfig.key === 'lastActive') {
+        const getSortValue = (val: string) => {
+          if (val === 'Restricted') return 100000; if (val === 'Archived') return 100001;
+          return val === 'Active' ? 0 : parseInt(val) || 0;
+        };
+        return getSortValue(a.lastActive) - getSortValue(b.lastActive);
+      } else if (sortConfig.key === 'status') {
+        const w = (s: string, d: string) => {
+          if (d === 'desc') { if (s === 'Inactive') return 1; if (s === 'Active') return 2; if (s === 'Restricted') return 3; return 4; }
+          else { if (s === 'Active') return 1; if (s === 'Inactive') return 2; if (s === 'Restricted') return 3; return 4; }
+        };
+        return w(a.status, sortConfig.direction) - w(b.status, sortConfig.direction);
+      } else {
+        valA = (valA || "").toString().toLowerCase(); valB = (valB || "").toString().toLowerCase();
+        if (valA < valB) return sortConfig.direction === 'asc' ? -1 : 1;
+        if (valA > valB) return sortConfig.direction === 'asc' ? 1 : -1;
+        return 0;
+      }
+    });
+  };
+
+  const combinedAllUsers = [...allUsers, ...restrictedUsers, ...archivedUsers];
+  const activeDataSet = view === "active" ? allUsers.filter(u => u.status === "Active") : combinedAllUsers;
+  let filteredUsers = applySort(activeDataSet.filter(u =>
+    u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.firstName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.lastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.barangay.toLowerCase().includes(searchQuery.toLowerCase())
+  ));
+  let filteredRestricted = applySort(restrictedUsers.filter(u =>
+    u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.firstName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.lastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.barangay.toLowerCase().includes(searchQuery.toLowerCase())
+  ));
+  let filteredArchived = applySort(archivedUsers.filter(u =>
+    u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.firstName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.lastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.barangay.toLowerCase().includes(searchQuery.toLowerCase())
+  ));
+
+  const totalPages = Math.ceil(filteredUsers.length / ITEMS_PER_PAGE);
+  const paginatedUsers = filteredUsers.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
+  const totalManagePages = Math.ceil((tab === "restricted" ? filteredRestricted.length : filteredArchived.length) / ITEMS_PER_PAGE);
+  const paginatedRestricted = filteredRestricted.slice((managePage - 1) * ITEMS_PER_PAGE, managePage * ITEMS_PER_PAGE);
+  const paginatedArchived = filteredArchived.slice((managePage - 1) * ITEMS_PER_PAGE, managePage * ITEMS_PER_PAGE);
+
+  useEffect(() => { setCurrentPage(1); setManagePage(1); }, [searchQuery, view, tab]);
+
+  const renderHeaderCell = (label: string, key: string, type: ColType) => {
+    if (type === 'none') {
+      return <th key={key} className="px-3 sm:px-5 py-3 text-[10px] sm:text-[11px] font-bold text-gray-800 dark:text-gray-200 text-center whitespace-nowrap">{label}</th>;
+    }
+    const isOpen = activeSortMenu?.key === key;
+    const isActiveSort = sortConfig.key === key;
+    return (
+      <th key={key} className="px-3 sm:px-5 py-3 text-[10px] sm:text-[11px] font-bold text-gray-800 dark:text-gray-200 whitespace-nowrap cursor-pointer group select-none hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+        onClick={(e) => {
+          e.stopPropagation(); setActionMenuState(null);
+          if (isOpen) setActiveSortMenu(null);
+          else { const rect = e.currentTarget.getBoundingClientRect(); setActiveSortMenu({ key, top: rect.bottom + 4, left: rect.left }); }
+        }}>
+        <div className="flex items-center gap-1 sm:gap-1.5">
+          {label}
+          <Icons.TriangleDown className={`transition-transform duration-200 ${isActiveSort ? 'text-[#c83b4c] opacity-100' : 'text-gray-400 opacity-0 group-hover:opacity-100'} ${sortConfig.direction === 'asc' && isActiveSort && type !== 'date' ? 'rotate-180' : ''}`} />
+        </div>
+      </th>
+    );
+  };
+
+  const FilterCard = (
+    <aside className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-2xl shadow-sm p-5 flex flex-col h-full max-h-full overflow-y-auto custom-scrollbar">
+      <div className="flex items-center justify-between mb-4 flex-shrink-0">
+        <h2 className="text-lg font-bold text-gray-700 dark:text-gray-200">Filter</h2>
+        <button onClick={() => setFilters(p => p.map(f => ({ ...f, checked: false })))} className="flex items-center gap-1.5 text-xs bg-[#c83b4c] text-white px-3 py-1.5 rounded-full font-bold hover:bg-red-700">
+          <Icons.X /> Clear
+        </button>
+      </div>
+      <p className="text-xs font-bold text-gray-700 dark:text-gray-300 mb-3 flex-shrink-0">Barangay</p>
+      <div className="flex flex-col gap-2.5">
+        {filters.map((f) => (
+          <label key={f.name} className="flex items-center justify-between cursor-pointer group"
+            onClick={() => setFilters(p => p.map(x => x.name === f.name ? { ...x, checked: !x.checked } : x))}>
+            <div className="flex items-center gap-3">
+              <div className={`w-4 h-4 rounded-sm border flex items-center justify-center transition-colors ${f.checked ? "bg-[#c83b4c] border-[#c83b4c]" : "border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800"}`}>
+                {f.checked && <svg viewBox="0 0 14 14" fill="none" className="w-3 h-3 text-white"><path d="M11.6666 3.5L5.24992 9.91667L2.33325 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+              </div>
+              <span className={`text-[11px] ${f.checked ? "text-gray-800 dark:text-gray-100 font-bold" : "text-gray-500 dark:text-gray-400 font-medium"}`}>{f.name}</span>
+            </div>
+            <span className="text-[11px] text-[#c83b4c] font-bold">({f.count})</span>
+          </label>
+        ))}
+      </div>
+    </aside>
+  );
+
+  // Shared table cell text class
+  const tdClass = "px-4 lg:px-5 py-3 lg:py-4 text-[10px] lg:text-[11px] font-medium text-gray-600 dark:text-gray-300";
+  const evenRowClass = "bg-white dark:bg-gray-900";
+  const oddRowClass = "bg-gray-50 dark:bg-gray-800/50";
+  const hoverRowClass = "bg-red-50 dark:bg-red-900/20";
+  const emptyTdClass = "px-5 py-12 text-center text-xs lg:text-sm text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800";
+  const theadClass = "bg-[#f8c8cb] dark:bg-red-950/60";
+  const paginationBtnClass = "text-[10px] lg:text-[11px] font-bold text-[#c83b4c] disabled:opacity-40 transition-opacity px-2";
+  const pageNumClass = (active: boolean) => `w-5 h-5 lg:w-6 lg:h-6 rounded text-[9px] lg:text-[11px] font-bold transition-colors ${active ? "bg-[#c83b4c] text-white shadow-sm" : "bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"}`;
+
+  return (
+    <div className="flex gap-4 lg:gap-6 h-full items-start overflow-y-auto pr-1 lg:pr-2 custom-scrollbar relative w-full">
+
+      <style dangerouslySetInnerHTML={{ __html: `
+        .custom-scrollbar::-webkit-scrollbar, .table-scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
+        .custom-scrollbar::-webkit-scrollbar-track, .table-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:vertical, .table-scrollbar::-webkit-scrollbar-thumb:vertical {
+          background-color: ${isScrolling ? '#cbd5e1' : 'transparent'}; border-radius: 10px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:horizontal, .table-scrollbar::-webkit-scrollbar-thumb:horizontal {
+          background-color: #cbd5e1; border-radius: 10px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-button, .table-scrollbar::-webkit-scrollbar-button { display: none; }
+
+        .dark ::-webkit-scrollbar-thumb:vertical, .dark .custom-scrollbar::-webkit-scrollbar-thumb {
+          background-color: ${isScrolling ? '#4b5563' : 'transparent'}; 
+        }
+
+        .dark ::-webkit-scrollbar-thumb:horizontal, .dark .custom-scrollbar::-webkit-scrollbar-thumb {
+          background-color: ${isScrolling ? '#4b5563' : 'transparent'}; 
+        }
+      `}} />
+
+      {portalNode ? createPortal(FilterCard, portalNode) : null}
+
+      <RestrictWarning isOpen={modal.isOpen && modal.type === 'restrict'} userEmail={modal.user?.email} onConfirm={handleConfirmAction} onCancel={closeModal} />
+      <ArchivedWarning isOpen={modal.isOpen && modal.type === 'archive'} userEmail={modal.user?.email} onConfirm={handleConfirmAction} onCancel={closeModal} />
+      <LiftRestrictWarning isOpen={modal.isOpen && modal.type === 'lift'} userEmail={modal.user?.email} onConfirm={handleConfirmAction} onCancel={closeModal} />
+
+      {/* Sort Menu Portal */}
+      {activeSortMenu && (
+        <ClientPortal>
+          <div className="fixed inset-0 z-[100] cursor-default" onMouseDown={(e) => { e.stopPropagation(); setActiveSortMenu(null); }} />
+          <div className="fixed z-[110] bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-200 dark:border-gray-600 py-1.5 flex flex-col animate-in fade-in zoom-in-95 duration-150 cursor-default min-w-[140px] sm:min-w-[150px]"
+            style={{ top: activeSortMenu.top, left: activeSortMenu.left }}>
+            {HEADERS_ALL.find(h => h.k === activeSortMenu.key)?.t === 'text' && (<>
+              <button onClick={(e) => { e.stopPropagation(); handleSortClick(activeSortMenu.key, 'asc'); }} className={`text-left px-4 py-2.5 text-[11px] font-bold transition-colors ${sortConfig.key === activeSortMenu.key && sortConfig.direction === 'asc' ? 'bg-red-50 dark:bg-red-900/20 text-[#c83b4c]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>A - Z</button>
+              <button onClick={(e) => { e.stopPropagation(); handleSortClick(activeSortMenu.key, 'desc'); }} className={`text-left px-4 py-2.5 text-[11px] font-bold transition-colors ${sortConfig.key === activeSortMenu.key && sortConfig.direction === 'desc' ? 'bg-red-50 dark:bg-red-900/20 text-[#c83b4c]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>Z - A</button>
+            </>)}
+            {HEADERS_ALL.find(h => h.k === activeSortMenu.key)?.t === 'date' && (<>
+              <button onClick={(e) => { e.stopPropagation(); handleSortClick(activeSortMenu.key, 'desc'); }} className={`text-left px-4 py-2.5 text-[11px] font-bold transition-colors ${sortConfig.key === activeSortMenu.key && sortConfig.direction === 'desc' ? 'bg-red-50 dark:bg-red-900/20 text-[#c83b4c]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>Newest - Oldest</button>
+              <button onClick={(e) => { e.stopPropagation(); handleSortClick(activeSortMenu.key, 'asc'); }} className={`text-left px-4 py-2.5 text-[11px] font-bold transition-colors ${sortConfig.key === activeSortMenu.key && sortConfig.direction === 'asc' ? 'bg-red-50 dark:bg-red-900/20 text-[#c83b4c]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>Oldest - Newest</button>
+            </>)}
+            {HEADERS_ALL.find(h => h.k === activeSortMenu.key)?.t === 'status' && (<>
+              <button onClick={(e) => { e.stopPropagation(); handleSortClick(activeSortMenu.key, 'asc'); }} className={`text-left px-4 py-2.5 text-[11px] font-bold transition-colors ${sortConfig.key === activeSortMenu.key && sortConfig.direction === 'asc' ? 'bg-red-50 dark:bg-red-900/20 text-[#c83b4c]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>Active - Inactive</button>
+              <button onClick={(e) => { e.stopPropagation(); handleSortClick(activeSortMenu.key, 'desc'); }} className={`text-left px-4 py-2.5 text-[11px] font-bold transition-colors ${sortConfig.key === activeSortMenu.key && sortConfig.direction === 'desc' ? 'bg-red-50 dark:bg-red-900/20 text-[#c83b4c]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>Inactive - Active</button>
+            </>)}
+          </div>
+        </ClientPortal>
+      )}
+
+      {/* Row Actions Portal */}
+      {actionMenuState && (
+        <ClientPortal>
+          <div className="fixed inset-0 z-[100] cursor-default" onMouseDown={(e) => { e.stopPropagation(); setActionMenuState(null); }} />
+          <div className="fixed z-[110] bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-200 dark:border-gray-600 py-1 flex flex-col animate-in fade-in zoom-in-95 duration-150 cursor-default min-w-[150px]"
+            style={{ top: actionMenuState.y, left: actionMenuState.x }}>
+            <button onClick={(e) => { e.stopPropagation(); setActionMenuState(null); openModal('restrict', actionMenuState.row); }} className="flex items-center gap-2 w-full px-4 py-2.5 text-[11px] font-bold text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-[#c83b4c] transition-colors">
+              <Icons.Restrict /> Restrict User
+            </button>
+            <button onClick={(e) => { e.stopPropagation(); setActionMenuState(null); openModal('archive', actionMenuState.row); }} className="flex items-center gap-2 w-full px-4 py-2.5 text-[11px] font-bold text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-[#c83b4c] transition-colors">
+              <Icons.Archive /> Archive User
+            </button>
+          </div>
+        </ClientPortal>
+      )}
+
+      <div className="flex-1 flex flex-col gap-4 lg:gap-5 w-full min-h-0">
+        {/* Search */}
+        <div className="relative w-full flex-shrink-0">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"><Icons.Search /></span>
+          <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search User by name, email, or barangay"
+            className="w-full pl-10 sm:pl-11 pr-4 py-3 sm:py-3.5 text-xs sm:text-sm border border-gray-100 dark:border-gray-700 rounded-2xl focus:outline-none focus:border-[#c83b4c] focus:ring-1 focus:ring-[#c83b4c] bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 shadow-sm"
+          />
+        </div>
+
+        {view !== "active" && (
+          <div className="flex flex-col lg:flex-row gap-4 lg:gap-5 items-stretch flex-shrink-0 w-full">
+            <div className="flex gap-4 lg:gap-5 w-full lg:w-auto h-20 lg:h-24">
+              <button onClick={() => setView("all")} className={`flex-1 lg:w-40 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all shadow-sm border ${view === "all" ? "bg-[#c83b4c] text-white border-[#c83b4c]" : "bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"}`}>
+                <Icons.Users /><span className="text-xs sm:text-sm font-bold">All Users</span>
+              </button>
+              <button onClick={() => setView("manage")} className={`flex-1 lg:w-40 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all shadow-sm border ${view === "manage" ? "bg-[#c83b4c] text-white border-[#c83b4c]" : "bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"}`}>
+                <Icons.PencilEdit /><span className="text-xs sm:text-sm font-bold text-center">Manage Account</span>
+              </button>
+            </div>
+
+            <div className="flex-1 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-2xl shadow-sm flex flex-col overflow-hidden min-h-[6rem] w-full">
+              <div className="px-4 lg:px-5 py-2.5 flex items-center justify-between border-b border-gray-100 dark:border-gray-700">
+                <div className="flex items-center gap-2 lg:gap-2.5">
+                  <div className="flex items-center gap-1.5 lg:gap-2 text-xs lg:text-sm font-bold text-gray-700 dark:text-gray-200">
+                    Active users
+                    <span className="relative flex h-2 lg:h-2.5 w-2 lg:w-2.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 lg:h-2.5 w-2 lg:w-2.5 bg-green-500"></span>
+                    </span>
+                  </div>
+                  <span className="bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[10px] font-bold px-2 py-0.5 rounded-full">{allUsers.filter(u => u.status === "Active").length}</span>
+                </div>
+                <button onClick={() => setView("active")} className="text-gray-400 hover:text-[#c83b4c] transition-colors"><Icons.Expand /></button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left min-w-[300px]">
+                  <thead>
+                    <tr className="bg-[#f8c8cb] dark:bg-red-950/60">
+                      <th className="px-4 lg:px-5 py-1 text-[10px] font-bold text-gray-700 dark:text-gray-200">Email Address</th>
+                      <th className="px-4 lg:px-5 py-1 text-[10px] font-bold text-gray-700 dark:text-gray-200">Barangay</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allUsers.filter(u => u.status === "Active").slice(0, 2).map((u, i) => (
+                      <tr key={i} className="bg-white dark:bg-gray-900">
+                        <td className="px-4 lg:px-5 py-1.5 lg:py-1 text-[10px] lg:text-[11px] font-medium text-gray-600 dark:text-gray-300 truncate max-w-[150px] lg:max-w-none">{u.email}</td>
+                        <td className="px-4 lg:px-5 py-1.5 lg:py-1 text-[10px] lg:text-[11px] font-medium text-gray-600 dark:text-gray-300">{u.barangay}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Active View */}
+        {view === "active" && (
+          <div className="flex flex-col mt-0 lg:mt-2 bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-300 w-full">
+            <div className="flex items-center justify-between p-4 lg:p-5 border-b border-gray-100 dark:border-gray-700 flex-shrink-0 flex-wrap gap-2">
+              <div className="flex items-center gap-2 lg:gap-3">
+                <button onClick={() => setView("all")} className="text-gray-500 dark:text-gray-400 hover:text-[#c83b4c] transition-colors"><Icons.ArrowLeft /></button>
+                <h2 className="text-lg lg:text-xl font-bold text-gray-800 dark:text-gray-100">Active Users</h2>
+                <span className="relative flex h-2.5 lg:h-3 w-2.5 lg:w-3">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2.5 lg:h-3 w-2.5 lg:w-3 bg-green-500"></span>
+                </span>
+              </div>
+              <span className="bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[9px] lg:text-[10px] font-bold px-2 py-0.5 rounded-full">{filteredUsers.length} Result{filteredUsers.length !== 1 && 's'}</span>
+            </div>
+            <div className="overflow-x-auto w-full table-scrollbar bg-white dark:bg-gray-900 rounded-b-2xl">
+              <table className="w-full text-left border-collapse min-w-[800px] lg:min-w-[900px]">
+                <thead className={theadClass}><tr>{HEADERS_ACTIVE.map(h => renderHeaderCell(h.l, h.k, h.t))}</tr></thead>
+                <tbody>
+                  {paginatedUsers.length === 0 ? (
+                    <tr><td colSpan={7} className={emptyTdClass}>No results found</td></tr>
+                  ) : paginatedUsers.map((row, idx) => {
+                    const isActionable = row.status !== "Restricted" && row.status !== "Archived";
+                    return (
+                      <tr key={row.id}
+                        onClick={(e) => { e.stopPropagation(); setActiveSortMenu(null); if (!isActionable) return; if (actionMenuState?.id === row.id) setActionMenuState(null); else setActionMenuState({ id: row.id, row, x: e.clientX, y: e.clientY }); }}
+                        onMouseEnter={() => isActionable && setHoveredRowId(row.id)} onMouseLeave={() => setHoveredRowId(null)}
+                        className={`border-b border-gray-100 dark:border-gray-700/50 transition-colors relative ${isActionable ? "cursor-pointer" : "cursor-default"} ${actionMenuState?.id === row.id ? hoverRowClass : hoveredRowId === row.id ? hoverRowClass : idx % 2 === 0 ? evenRowClass : oddRowClass}`}>
+                        <td className={tdClass}>{row.email}</td><td className={tdClass}>{row.firstName}</td>
+                        <td className={tdClass}>{row.middleName}</td><td className={tdClass}>{row.lastName}</td>
+                        <td className={tdClass}>{row.barangay}</td><td className={tdClass}>{row.createdAt}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* All Users View */}
+        {view === "all" && (
+          <div className="flex flex-col mt-0 lg:mt-2 w-full">
+            <h2 className="text-lg lg:text-xl font-bold text-gray-800 dark:text-gray-100 mb-2 lg:mb-3 px-1">Result: {filteredUsers.length}</h2>
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm flex flex-col w-full">
+              <div className="overflow-x-auto w-full table-scrollbar bg-white dark:bg-gray-900 rounded-2xl">
+                <table className="w-full text-left border-collapse min-w-[900px] lg:min-w-[1100px]">
+                  <thead className={theadClass}><tr>{HEADERS_ALL.map(h => renderHeaderCell(h.l, h.k, h.t))}</tr></thead>
+                  <tbody>
+                    {paginatedUsers.length === 0 ? (
+                      <tr><td colSpan={10} className={emptyTdClass}>No results found</td></tr>
+                    ) : paginatedUsers.map((row, idx) => {
+                      const isActionable = row.status !== "Restricted" && row.status !== "Archived";
+                      return (
+                        <tr key={row.id}
+                          onClick={(e) => { e.stopPropagation(); setActiveSortMenu(null); if (!isActionable) return; if (actionMenuState?.id === row.id) setActionMenuState(null); else setActionMenuState({ id: row.id, row, x: e.clientX, y: e.clientY }); }}
+                          onMouseEnter={() => isActionable && setHoveredRowId(row.id)} onMouseLeave={() => setHoveredRowId(null)}
+                          className={`border-b border-gray-100 dark:border-gray-700/50 transition-colors relative ${isActionable ? "cursor-pointer" : "cursor-default"} ${actionMenuState?.id === row.id ? hoverRowClass : hoveredRowId === row.id ? hoverRowClass : idx % 2 === 0 ? evenRowClass : oddRowClass}`}>
+                          <td className={tdClass}>{row.email}</td><td className={`${tdClass} whitespace-nowrap`}>{row.firstName}</td>
+                          <td className={`${tdClass} whitespace-nowrap`}>{row.middleName}</td><td className={`${tdClass} whitespace-nowrap`}>{row.lastName}</td>
+                          <td className={`${tdClass} whitespace-nowrap`}>{row.birthdate}</td><td className={`${tdClass} whitespace-nowrap`}>{row.barangay}</td>
+                          <td className="px-4 lg:px-5 py-3 lg:py-4 whitespace-nowrap"><StatusBadge status={row.status} /></td>
+                          <td className="px-4 lg:px-5 py-3 lg:py-4 text-[10px] lg:text-[11px] font-medium whitespace-nowrap">
+                            {row.lastActive === 'Active' ? <span className="text-green-600 font-bold">Active</span>
+                              : row.lastActive === 'Restricted' ? <span className="text-yellow-600 font-bold">Restricted</span>
+                              : row.lastActive === 'Archived' ? <span className="text-red-600 font-bold">Archived</span>
+                              : <span className="text-gray-600 dark:text-gray-300">{row.lastActive}</span>}
+                          </td>
+                          <td className={`${tdClass} whitespace-nowrap`}>{row.createdAt}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Manage View */}
+        {view === "manage" && (
+          <div className="flex flex-col mt-0 lg:mt-2 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm animate-in fade-in duration-300 w-full">
+            <div className="flex border-b border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 flex-shrink-0 rounded-t-2xl">
+              <button onClick={() => setTab("restricted")} className={`flex-1 flex items-center justify-center gap-1.5 lg:gap-2 py-3 lg:py-4 text-xs lg:text-sm font-bold transition-all rounded-tl-2xl ${tab === "restricted" ? "bg-white dark:bg-gray-900 text-[#c83b4c] border-t-4 border-t-[#c83b4c]" : "text-gray-500 dark:text-gray-400 border-t-4 border-t-transparent hover:bg-gray-200 dark:hover:bg-gray-700"}`}>
+                <Icons.Restrict /> Restricted <span className={`px-2 py-0.5 rounded-full text-[9px] lg:text-[11px] border ${tab === "restricted" ? "border-[#c83b4c]" : "border-gray-300 dark:border-gray-600"}`}>{restrictedUsers.length}</span>
+              </button>
+              <button onClick={() => setTab("archived")} className={`flex-1 flex items-center justify-center gap-1.5 lg:gap-2 py-3 lg:py-4 text-xs lg:text-sm font-bold transition-all rounded-tr-2xl ${tab === "archived" ? "bg-white dark:bg-gray-900 text-[#c83b4c] border-t-4 border-t-[#c83b4c]" : "text-gray-500 dark:text-gray-400 border-t-4 border-t-transparent hover:bg-gray-200 dark:hover:bg-gray-700"}`}>
+                <Icons.Archive /> Archived <span className={`px-2 py-0.5 rounded-full text-[9px] lg:text-[11px] border ${tab === "archived" ? "border-[#c83b4c]" : "border-gray-300 dark:border-gray-600"}`}>{archivedUsers.length}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-col bg-white dark:bg-gray-900 rounded-b-2xl">
+              <div className="p-3 lg:p-4 flex-shrink-0">
+                <p className="text-[9px] lg:text-[10px] text-gray-400 dark:text-gray-500 font-medium tracking-wide uppercase">
+                  {tab === "restricted" ? "Accounts that have been restricted due to violations." : "Accounts that have been deactivated or moved to archive."}
+                </p>
+              </div>
+
+              <div className="overflow-x-auto w-full table-scrollbar bg-white dark:bg-gray-900 rounded-b-2xl">
+                {tab === "restricted" ? (
+                  <table className="w-full text-left min-w-[800px]">
+                    <thead className={theadClass}><tr>{HEADERS_RESTRICTED.map(h => renderHeaderCell(h.l, h.k, h.t))}</tr></thead>
+                    <tbody>
+                      {paginatedRestricted.length === 0 ? (
+                        <tr><td colSpan={7} className={emptyTdClass}>No results found</td></tr>
+                      ) : paginatedRestricted.map((u, i) => (
+                        <tr key={u.id} className={`border-b border-gray-100 dark:border-gray-700/50 ${i % 2 === 0 ? evenRowClass : oddRowClass}`}>
+                          <td className={tdClass}>{u.email}</td><td className={tdClass}>{u.firstName}</td>
+                          <td className={tdClass}>{u.middleName}</td><td className={tdClass}>{u.lastName}</td>
+                          <td className={tdClass}>{u.barangay}</td><td className={tdClass}>{u.reason}</td>
+                          <td className="px-4 lg:px-5 py-3 lg:py-4 flex justify-center gap-2">
+                            <button onClick={(e) => { e.stopPropagation(); openModal('lift', u); }} className="px-3 lg:px-4 py-1.5 text-[9px] lg:text-[10px] font-bold rounded-full border border-green-500 text-green-600 bg-white dark:bg-transparent hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors">Lift Restriction</button>
+                            <button onClick={(e) => { e.stopPropagation(); openModal('archive', u); }} className="px-3 lg:px-4 py-1.5 text-[9px] lg:text-[10px] font-bold rounded-full border border-[#c83b4c] text-[#c83b4c] bg-white dark:bg-transparent hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">Archive</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className="w-full text-left min-w-[700px]">
+                    <thead className={theadClass}><tr>{HEADERS_ARCHIVED.map(h => renderHeaderCell(h.l, h.k, h.t))}</tr></thead>
+                    <tbody>
+                      {paginatedArchived.length === 0 ? (
+                        <tr><td colSpan={6} className={emptyTdClass}>No results found</td></tr>
+                      ) : paginatedArchived.map((u, i) => (
+                        <tr key={u.id} className={`border-b border-gray-100 dark:border-gray-700/50 ${i % 2 === 0 ? evenRowClass : oddRowClass}`}>
+                          <td className={tdClass}>{u.email}</td><td className={tdClass}>{u.firstName}</td>
+                          <td className={tdClass}>{u.middleName}</td><td className={tdClass}>{u.lastName}</td>
+                          <td className={tdClass}>{u.barangay}</td><td className={tdClass}>{u.archivedOn}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              {totalManagePages > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2 py-3 lg:py-4 bg-white dark:bg-gray-900 border-t border-gray-100 dark:border-gray-700 flex-shrink-0">
+                  <button onClick={() => setManagePage(p => Math.max(1, p - 1))} disabled={managePage === 1} className={paginationBtnClass}>&larr; Previous</button>
+                  <div className="flex flex-wrap gap-1 mx-1 lg:mx-2">
+                    {Array.from({ length: totalManagePages }, (_, i) => i + 1).map(page => (
+                      <button key={page} onClick={() => setManagePage(page)} className={pageNumClass(page === managePage)}>{page}</button>
+                    ))}
+                  </div>
+                  <button onClick={() => setManagePage(p => Math.min(totalManagePages, p + 1))} disabled={managePage === totalManagePages} className={paginationBtnClass}>Next &rarr;</button>
+                  {(sortConfig.key !== 'createdAt' || sortConfig.direction !== 'desc') && (
+                    <button onClick={() => handleSortClick('createdAt', 'desc')} className="text-[10px] lg:text-[11px] font-bold text-[#c83b4c] ml-2 lg:ml-4 hover:underline">Restore Default</button>
+                  )}
+                  {searchQuery !== "" && (
+                    <button onClick={() => { setSearchQuery(""); setManagePage(1); }} className="text-[10px] lg:text-[11px] font-bold text-[#c83b4c] ml-2 lg:ml-4 hover:underline">Show all</button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Pagination */}
+        {(view === "all" || view === "active") && totalPages > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-2 py-3 lg:py-4 bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm flex-shrink-0 w-full mt-auto mb-4">
+            <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className={paginationBtnClass}>&larr; Previous</button>
+            <div className="flex flex-wrap gap-1 mx-1 lg:mx-2">
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                <button key={page} onClick={() => setCurrentPage(page)} className={pageNumClass(page === currentPage)}>{page}</button>
+              ))}
+            </div>
+            <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} className={paginationBtnClass}>Next &rarr;</button>
+            {(sortConfig.key !== 'createdAt' || sortConfig.direction !== 'desc') && (
+              <button onClick={() => handleSortClick('createdAt', 'desc')} className="text-[10px] lg:text-[11px] font-bold text-[#c83b4c] ml-2 lg:ml-4 hover:underline">Restore Default</button>
+            )}
+            {searchQuery !== "" && (
+              <button onClick={() => { setSearchQuery(""); setCurrentPage(1); }} className="text-[10px] lg:text-[11px] font-bold text-[#c83b4c] ml-2 lg:ml-4 hover:underline">Show all</button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {isRestricting && <LoadingRestrict />}
+      {isArchiving && <LoadingArchive />}
+      {isLifting && <LoadingLiftRestriction />}
+    </div>
+  );
+}
